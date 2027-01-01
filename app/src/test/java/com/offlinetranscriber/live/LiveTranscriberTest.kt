@@ -177,6 +177,13 @@ class LiveTranscriberTest {
         assertEquals("From thermal fisher.", off("From thermal fisher.", "en"))
     }
 
+    @Test fun vocabularyCanChangeWhileListening() {
+        val t = LiveTranscriber(FakeBackend({ "en" }), "en", listOf("en")).start().say(1, 9)
+        waitFor("first sentence") { t.text.value.paragraphs.isNotEmpty() }
+        t.polish = { s, _ -> s.replace("en2", "Thermo Fisher") }
+        assertEquals("en1. Thermo Fisher.", t.say(2, 9).end().plain())
+    }
+
     @Test fun parsesEvents() {
         val ev = LiveEvents.parse("""[{"type":"commit","words":[{"text":"Hi,","start":0.5,"end":0.9},{"text":"你","start":1,"end":1.2},{"text":"好","start":1.2,"end":1.4,"join":true}]},
             {"type":"partial","open":[{"text":"a","start":2,"end":2.1}],"tail":[{"text":"b","start":2.1,"end":2.2}]},{"type":"eou","at":3.1,"p":0.93},{"type":"new-thing"}]""")

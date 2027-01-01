@@ -66,6 +66,19 @@ class TinyAsrHostTest {
         assertEquals(2, Regex("your country can do for you").findAll(r.plain().lowercase()).count())
     }
 
+    @Test fun wordsAddedWhileListeningAreUsed() {
+        // an invented spelling: only the word list can make the recogniser write it
+        val b = TinyLiveBackend(runtime, emptyList(), 3f, false)
+        val t = LiveTranscriber(b, "en", listOf("en")).start()
+        t.play(clip("jfk.wav") + FloatArray(32_000))
+        while (t.waitingMs > 0) Thread.sleep(5)
+        b.setPhrases(listOf("Amerikans"))
+        t.play(clip("jfk.wav"))
+        val text = t.end().plain()
+        println("LIVE added word: $text")
+        assertTrue(text, text.contains("fellow Americans") && text.contains("Amerikans"))
+    }
+
     @Test fun audioFilesAndDictation() {
         val e = TinyAsrEngine(runtime, listOf("en", "nl"))
         val nl = e.transcribe(clip("fleurs_nl.wav"), EngineOptions(language = "auto"))

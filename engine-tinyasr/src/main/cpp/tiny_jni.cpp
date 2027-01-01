@@ -138,6 +138,9 @@ FN(jlong, nativeSessionNew)(JNIEnv *env, jclass, jlong h, jstring lang, jboolean
     if (phrases) tinyasr_session_set_phrases(s, utf8(env, phrases).c_str(), score);
     return reinterpret_cast<jlong>(s);
 }
+FN(void, nativeSessionSetPhrases)(JNIEnv *env, jclass, jlong h, jstring phrases, jfloat score) {
+    tinyasr_session_set_phrases(session(h), phrases ? utf8(env, phrases).c_str() : "", score);
+}
 FN(jstring, nativeSessionPush)(JNIEnv *env, jclass, jlong h, jfloatArray pcm) {
     auto v = floats(env, pcm);
     return jstr(env, tinyasr_session_push(session(h), v.data(), v.size()));

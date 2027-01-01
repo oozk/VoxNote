@@ -18,6 +18,7 @@
 | `TranscribeCppHostTest` (native) | **real transcribe.cpp JNI**: Parakeet transcribes JFK, GGUF inspection of real files, Sortformer separates two voices |
 | `LiveTranscriberTest` | live text with a scripted recogniser: partial and final words, paragraphs, switching language without losing text, unsure detection, long silence, a phone that is too slow, pause and continue, engine failure, vocabulary on live text |
 | `TinyAsrHostTest` (native) | **the real TinyASR library and models**: text grows while JFK speaks, an English–Dutch–English conversation, audio files, importing a language pack |
+| `ShareFilesTest` | the files Google Drive, OneDrive or mail receive from *Share*, several at once, equal titles; Excel encodings of an imported word list |
 | `EndToEndPipelineTest` (Robolectric + native) | import model, verify, import audio, transcribe with vocabulary, suggestions, export; cancel mid-run then resume without duplicates |
 
 The native suites need the JNI library built for your computer and a model:
@@ -63,6 +64,7 @@ it as an indication.
 | English | 10.1 % | 10.5 % | 0 of 12 |
 | Dutch | 9.0 % | 8.6 % | 0 of 12 |
 | French | 4.8 % | 4.8 % | 0 of 12 |
+| German | 6.9 % | 7.3 % (5 languages) | 0 of 12 |
 | Turkish | 11.3 % | 10.8 % | 0 of 12 |
 
 ## On-device checklist (airplane mode)

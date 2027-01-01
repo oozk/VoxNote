@@ -44,6 +44,22 @@ class VocabularyRepositoryTest {
         assertEquals(0, repo.count.first())
     }
 
+    @Test fun exportedListRestoresOnAnEmptyPhone() = runBlocking {
+        repo.save(null, "Thermo Fisher", listOf("Thermofisher", "thermo fischer"), BuiltInCategories.COMPANY, "THER-mo", "Lab, equipment", true)
+        repo.save(null, "HPLC", emptyList(), BuiltInCategories.ACRONYM, null, null, false)
+        repo.save(null, "Günaydın", emptyList(), "My own group", null, null, false)
+        val before = repo.exportRows()
+        val csv = com.offlinetranscriber.vocab.KeywordExport.toCsv(before)
+        repo.delete(repo.search("").first().map { it.id })
+        repo.deleteCategory("My own group")
+        val out = repo.commit(repo.preview(com.offlinetranscriber.vocab.KeywordImport.parseAuto(csv, "words.csv")), null)
+        assertEquals(3, out.added)
+        assertEquals(before, repo.exportRows())
+        assertTrue(repo.categoryList.first().any { it.name == "My own group" })
+        // importing it twice changes nothing
+        assertEquals(0, repo.commit(repo.preview(com.offlinetranscriber.vocab.KeywordImport.parseAuto(csv, "words.csv")), null).added)
+    }
+
     @Test fun duplicateIsRejected() = runBlocking {
         repo.save(null, "GC-MS", emptyList(), BuiltInCategories.ACRONYM, null, null, false)
         try {

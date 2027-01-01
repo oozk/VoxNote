@@ -225,7 +225,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
             "Duration" to Format.duration(t.audioDurationMs),
             t.modelName?.let { "Model" to it },
             "Language" to Languages.name(t.languageDetected ?: t.languageRequested),
-            "Audio file" to File(t.audioPath).name,
+            t.audioPath.takeIf { it.isNotEmpty() }?.let { "Audio file" to File(it).name },
             "Transcribed locally with" to "VoxNote (${t.modelName ?: "on-device model"})",
         )
         return ExportDocument(t.title, segs, meta)

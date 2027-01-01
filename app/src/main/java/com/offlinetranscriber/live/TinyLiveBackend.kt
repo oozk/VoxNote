@@ -5,10 +5,15 @@ import com.offlinetranscriber.engine.tiny.TinyAsrNative
 /** [LiveBackend] on TinyASR's streaming sessions. [phrases] are My Vocabulary terms, most important first. */
 class TinyLiveBackend(
     private val runtime: TinyAsrRuntime,
-    private val phrases: List<String>,
+    phrases: List<String>,
     private val boost: Float,
     private val lowCpu: Boolean,
 ) : LiveBackend {
+    @Volatile private var biasing = TinyBoost.phrases(phrases, boost)
+
+    /** Listens for these terms from the next audio on, also in a session that is already running. */
+    fun setPhrases(phrases: List<String>) { biasing = TinyBoost.phrases(phrases, boost) }
+
     override fun prepareThread() {
         TinyAsrNative.ensureLoaded()
         TinyAsrNative.nativePinToBigCores()
@@ -18,12 +23,17 @@ class TinyLiveBackend(
 
     override fun open(language: String): LiveBackend.Session {
         val lease = runtime.acquire(language)
+        var applied = biasing
         val h = try {
-            TinyAsrNative.nativeSessionNew(lease.handle, language, lowCpu, TinyBoost.phrases(phrases, boost), boost)
+            TinyAsrNative.nativeSessionNew(lease.handle, language, lowCpu, applied, boost)
         } catch (t: Throwable) { lease.close(); throw t }
         return object : LiveBackend.Session {
             private var open = true
-            override fun push(pcm: FloatArray) = LiveEvents.parse(TinyAsrNative.nativeSessionPush(h, pcm))
+            override fun push(pcm: FloatArray): List<LiveEvent> {
+                val now = biasing
+                if (now != applied) { TinyAsrNative.nativeSessionSetPhrases(h, now, boost); applied = now }
+                return LiveEvents.parse(TinyAsrNative.nativeSessionPush(h, pcm))
+            }
             override fun finish() = LiveEvents.parse(TinyAsrNative.nativeSessionFinish(h))
             override fun close() { if (open) { open = false; TinyAsrNative.nativeSessionFree(h); lease.close() } }
         }

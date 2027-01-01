@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -90,19 +91,8 @@ fun VocabularyScreen() {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var manageCategories by remember { mutableStateOf(false) }
-    var exportCsv by remember { mutableStateOf(true) }
+    var exporting by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(0) }
-
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/*")) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val rows = c.vocabulary.exportRows()
-                val text = if (exportCsv) KeywordExport.toCsv(rows) else KeywordExport.toTxt(rows)
-                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }
-                rows.size
-            }.onSuccess { app.snackbar.showSnackbar("Exported $it keywords") }.onFailure { app.snackbar.showSnackbar("Export failed: ${it.message}") }
-        }
-    }
 
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
     val visible = keywords.filter { filter == null || it.category == filter }
@@ -115,9 +105,8 @@ fun VocabularyScreen() {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Paste many keywords") }, onClick = { menu = false; app.go("vocabulary/bulk") })
-                DropdownMenuItem(text = { Text("Import from TXT or CSV file") }, onClick = { menu = false; app.go("vocabulary/bulk") })
-                DropdownMenuItem(text = { Text("Export as CSV") }, onClick = { menu = false; exportCsv = true; exporter.launch("vocabulary.csv") })
-                DropdownMenuItem(text = { Text("Export as TXT") }, onClick = { menu = false; exportCsv = false; exporter.launch("vocabulary.txt") })
+                DropdownMenuItem(text = { Text("Import a word list") }, onClick = { menu = false; app.go("vocabulary/bulk?pick=true") })
+                DropdownMenuItem(text = { Text("Export the word list") }, enabled = total > 0, onClick = { menu = false; exporting = true })
                 DropdownMenuItem(text = { Text("Manage categories") }, onClick = { menu = false; manageCategories = true })
                 if (visible.isNotEmpty()) DropdownMenuItem(text = { Text("Select all shown") }, onClick = { menu = false; selection = visible.map { it.id }.toSet() })
             }
@@ -135,6 +124,10 @@ fun VocabularyScreen() {
                         Text("ADD KEYWORD", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     BigButton("Paste many at once", Icons.Filled.ContentPaste, { app.go("vocabulary/bulk") }, secondary = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BigButton("Import", Icons.Filled.FileOpen, { app.go("vocabulary/bulk?pick=true") }, Modifier.weight(1f), secondary = true)
+                        BigButton("Export", Icons.Filled.IosShare, { exporting = true }, Modifier.weight(1f), enabled = total > 0, secondary = true)
+                    }
                     if (total == 0) InfoBanner("Add names, companies, products, acronyms and technical words that you want spelled correctly. " +
                         "They help the transcriber spell them right, and the app will suggest corrections when it gets them wrong.")
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -186,6 +179,7 @@ fun VocabularyScreen() {
     if (confirmDelete) ConfirmDialog("Delete ${selection.size} keywords?", "This cannot be undone.", "Delete",
         onConfirm = { scope.launch { c.vocabulary.delete(selection.toList()); selection = emptySet() } },
         onDismiss = { confirmDelete = false }, destructive = true)
+    if (exporting) ExportVocabularyDialog(total) { exporting = false }
     if (manageCategories) CategoryManager { manageCategories = false }
 }
 
@@ -299,7 +293,7 @@ private fun CategoryManager(onDismiss: () -> Unit) {
 
 /** Paste many keywords at once, or import a TXT/CSV file; shows a preview with duplicate detection before adding. */
 @Composable
-fun BulkAddScreen() {
+fun BulkAddScreen(pickFile: Boolean = false) {
     val app = LocalApp.current
     val c = app.appVm.container
     val ctx = LocalContext.current
@@ -316,12 +310,20 @@ fun BulkAddScreen() {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    require(!(bytes.size > 3 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte())) { "this is an Excel or Word file. Save it as CSV or TXT first." }
                     decodeText(bytes)
                 }
-            }.onSuccess { text = it; fileName = c.storage.displayName(uri); preview = null }
+            }.onSuccess {
+                text = it; fileName = c.storage.displayName(uri)
+                preview = c.vocabulary.preview(withContext(Dispatchers.Default) { KeywordImport.parseAuto(it, fileName) })
+            }
                 .onFailure { app.snackbar.showSnackbar("Could not read file: ${it.message}") }
         }
     }
+
+    fun pick() = picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+    var picked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (pickFile && !picked) { picked = true; pick() } }
 
     fun check() = scope.launch {
         working = true
@@ -332,17 +334,18 @@ fun BulkAddScreen() {
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar("Add many keywords", showBack = true)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val scroll = rememberScrollState()
+        // bring the result and its Add button into view
+        LaunchedEffect(preview, scroll.maxValue) { if (preview != null) scroll.animateScrollTo(scroll.maxValue) }
+        Column(Modifier.verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Type or paste one keyword per line.", style = MaterialTheme.typography.bodyLarge)
             OutlinedTextField(text, { text = it; preview = null; if (it.isEmpty()) fileName = null }, Modifier.fillMaxWidth().heightIn(min = 220.dp),
                 placeholder = { Text("Thermo Fisher\nMass Spectrometry\nChromatography\nHPLC\nGC-MS\nAgilent Technologies") },
                 label = { Text(fileName?.let { "From file: $it" } ?: "Keywords") })
-            BigButton("Import a TXT or CSV file", Icons.Filled.FileOpen, {
-                picker.launch(arrayOf("text/plain", "text/csv", "text/comma-separated-values", "application/csv", "text/*", "application/vnd.ms-excel"))
-            }, secondary = true)
+            BigButton("Import a TXT or CSV file", Icons.Filled.FileOpen, { pick() }, secondary = true)
             Chooser("Category for new keywords", listOf<String?>(null) + categories.map { it.name }, category,
                 { it ?: "Choose automatically (acronyms, companies, otherwise Custom)" }, { category = it })
-            Text("Optional extras on a line: Keyword | alternative; alternative | Category. CSV columns: keyword, alternatives, category, pronunciation, notes. " +
+            Text("Optional extras on a line: Keyword | alternative; alternative | Category. CSV columns: keyword, alternatives, category, pronunciation, notes, important. " +
                 "Lines starting with # are ignored.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             val p = preview
@@ -376,11 +379,64 @@ fun BulkAddScreen() {
     }
 }
 
-/** UTF-8 by default; honours UTF-16 byte-order marks (Excel "Unicode text" exports). */
-internal fun decodeText(bytes: ByteArray): String = when {
+/** Saves the word list as a file or hands it to another app. Importing the file brings everything back. */
+@Composable
+private fun ExportVocabularyDialog(total: Int, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val c = app.appVm.container
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var csv by remember { mutableStateOf(true) }
+    val mime = if (csv) "text/csv" else "text/plain"
+    val name = "VoxNote words " + java.time.LocalDate.now() + if (csv) ".csv" else ".txt"
+    suspend fun bytes(): ByteArray {
+        val rows = c.vocabulary.exportRows()
+        // the byte-order mark makes Excel read ş, ğ and é correctly; import skips it
+        return (if (csv) "\uFEFF" + KeywordExport.toCsv(rows) else KeywordExport.toTxt(rows)).toByteArray()
+    }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            runCatching { val b = bytes(); withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(b) } } }
+                .onSuccess { app.snackbar.showSnackbar("Saved $total words") }.onFailure { app.snackbar.showSnackbar("Export failed: ${it.message}") }
+            onDismiss()
+        }
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Export $total words") },
+        text = {
+            Column {
+                listOf(true to "Table for Excel or Google Sheets (.csv)", false to "Plain list (.txt)").forEach { (v, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { csv = v }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(csv == v, { csv = v }); Text(label)
+                    }
+                }
+                Text("Use .csv as a backup: it keeps every detail of your keywords. Replacements are not included.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                scope.launch {
+                    runCatching {
+                        val f = java.io.File(c.storage.exportDir, name)
+                        val b = bytes()
+                        withContext(Dispatchers.IO) { f.writeBytes(b) }
+                        ctx.startActivity(android.content.Intent.createChooser(ShareFiles.intent(ctx, listOf(f), mime), null))
+                    }.onFailure { app.snackbar.showSnackbar("Sharing failed: ${it.message}") }
+                    onDismiss()
+                }
+            }) { Text("Share…") }
+        },
+        dismissButton = { TextButton(onClick = { saver.launch(name) }) { Text("Save to phone") } })
+}
+
+/** UTF-8 or UTF-16 with a byte-order mark; otherwise the Windows encoding that Excel's plain "CSV" uses. */
+internal fun decodeText(bytes: ByteArray, turkish: Boolean = java.util.Locale.getDefault().language == "tr"): String = when {
     bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
     bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-    else -> String(bytes, Charsets.UTF_8).removePrefix("﻿")
+    else -> try {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        String(bytes, charset(if (turkish) "windows-1254" else "windows-1252"))
+    }
 }
 
 /** Exact "find -> replace" rules applied after every transcription and dictation. */

@@ -7,6 +7,7 @@ data class ParsedKeyword(
     val category: String? = null,
     val pronunciation: String? = null,
     val notes: String? = null,
+    val important: Boolean = false,
 )
 
 enum class ImportAction { ADD, MERGE_ALTERNATIVES, SKIP_DUPLICATE, SKIP_INVALID }
@@ -30,7 +31,7 @@ object KeywordImport {
 
     /**
      * One keyword per line. Optional extras on the same line:
-     *   `Keyword | alt1; alt2 | Category`   or   `Keyword = alt1, alt2`
+     *   `Keyword | alt1; alt2 | Category | Notes | important`   or   `Keyword = alt1, alt2`
      * Blank lines and lines starting with `#` are ignored; list bullets are stripped.
      */
     fun parseLines(text: String): List<ParsedKeyword> = text.lineSequence().mapNotNull { raw ->
@@ -45,6 +46,7 @@ object KeywordImport {
                     alternatives = parts.getOrNull(1)?.let(::splitAlternatives).orEmpty(),
                     category = parts.getOrNull(2)?.takeIf { it.isNotBlank() },
                     notes = parts.getOrNull(3)?.takeIf { it.isNotBlank() },
+                    important = parts.getOrNull(4)?.let(::isYes) == true,
                 )
             }
             line.contains('=') -> {
@@ -54,6 +56,8 @@ object KeywordImport {
             else -> ParsedKeyword(VocabText.cleanPhrase(line))
         }
     }.toList()
+
+    private fun isYes(s: String) = s.trim().lowercase() in setOf("yes", "true", "1", "x", "important")
 
     fun splitAlternatives(s: String): List<String> =
         s.split(altSplit).map { VocabText.cleanPhrase(it) }.filter { it.isNotEmpty() }.distinct()
@@ -81,6 +85,7 @@ object KeywordImport {
         var pron = col("pronunciation", "hint", "sounds like")
         var cat = col("category", "type", "group")
         var notes = col("note", "description", "comment")
+        val imp = if (hasHeader) col("important", "priority", "starred") else -1
         val body = if (hasHeader) rows.drop(1) else rows
         if (!hasHeader) { kw = 0; alt = 1; cat = 2; notes = 3; pron = -1 }
 
@@ -93,6 +98,7 @@ object KeywordImport {
                 category = r.getOrNull(cat)?.trim()?.takeIf { it.isNotEmpty() },
                 pronunciation = r.getOrNull(pron)?.trim()?.takeIf { it.isNotEmpty() },
                 notes = r.getOrNull(notes)?.trim()?.takeIf { it.isNotEmpty() },
+                important = r.getOrNull(imp)?.let(::isYes) == true,
             )
         }
     }
@@ -181,12 +187,12 @@ object KeywordImport {
 }
 
 object KeywordExport {
-    data class Row(val phrase: String, val alternatives: List<String>, val category: String, val pronunciation: String?, val notes: String?)
+    data class Row(val phrase: String, val alternatives: List<String>, val category: String, val pronunciation: String?, val notes: String?, val important: Boolean = false)
 
     fun toCsv(rows: List<Row>): String = buildString {
-        append("keyword,alternatives,category,pronunciation,notes\r\n")
+        append("keyword,alternatives,category,pronunciation,notes,important\r\n")
         for (r in rows) {
-            append(listOf(r.phrase, r.alternatives.joinToString("; "), r.category, r.pronunciation.orEmpty(), r.notes.orEmpty())
+            append(listOf(r.phrase, r.alternatives.joinToString("; "), r.category, r.pronunciation.orEmpty(), r.notes.orEmpty(), if (r.important) "yes" else "")
                 .joinToString(",") { csvField(it) })
             append("\r\n")
         }
@@ -194,12 +200,16 @@ object KeywordExport {
 
     /** One keyword per line; alternatives and category after `|` (re-importable). */
     fun toTxt(rows: List<Row>): String = buildString {
-        append("# VoxNote vocabulary — format: keyword | alternative; alternative | category\n")
+        append("# VoxNote vocabulary — format: keyword | alternative; alternative | category | notes | important\n")
         for (r in rows) {
             append(r.phrase)
-            if (r.alternatives.isNotEmpty() || r.category != BuiltInCategories.CUSTOM) {
+            val notes = r.notes.orEmpty().replace('|', '/').replace(Regex("\\s*\\R\\s*"), " ")
+            // a phrase with "=" needs the bars too, or it would be read as "keyword = alternatives"
+            if (r.alternatives.isNotEmpty() || r.category != BuiltInCategories.CUSTOM || notes.isNotEmpty() || r.important || '=' in r.phrase) {
                 append(" | ").append(r.alternatives.joinToString("; "))
                 append(" | ").append(r.category)
+                if (notes.isNotEmpty() || r.important) append(" | ").append(notes)
+                if (r.important) append(" | important")
             }
             append('\n')
         }

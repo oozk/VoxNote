@@ -3,11 +3,7 @@ package com.offlinetranscriber.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.media.MediaPlayer
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -45,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,21 +62,16 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.offlinetranscriber.data.SegmentEntity
 import com.offlinetranscriber.data.SuggestionEntity
 import com.offlinetranscriber.data.SuggestionStatus
-import com.offlinetranscriber.export.ExportFormat
 import com.offlinetranscriber.export.Exporters
-import com.offlinetranscriber.util.AppStorage
 import com.offlinetranscriber.util.Format
 import com.offlinetranscriber.util.Languages
 import com.offlinetranscriber.vocab.MatchKind
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -119,10 +108,10 @@ fun TranscriptScreen(id: Long) {
         AppTopBar(t?.title ?: "Transcript", showBack = true) {
             IconButton(onClick = { showSearch = !showSearch }) { Icon(Icons.Filled.Search, "Search") }
             IconButton(onClick = {
-                copyToClipboard(ctx, segments.joinToString(" ") { it.text })
+                copyToClipboard(ctx, segments.joinToString("\n\n") { it.text })
                 scope.launch { app.snackbar.showSnackbar("Copied to clipboard") }
             }) { Icon(Icons.Filled.ContentCopy, "Copy all") }
-            IconButton(onClick = { showExport = true }) { Icon(Icons.Filled.IosShare, "Export") }
+            IconButton(onClick = { showExport = true }) { Icon(Icons.Filled.IosShare, "Share or save as a file") }
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Find and replace") }, onClick = { menu = false; showReplace = true })
@@ -222,7 +211,7 @@ fun TranscriptScreen(id: Long) {
         onUndo = { s -> scope.launch { c.transcriptions.undoSuggestion(s.id) } },
         onAcceptAll = { scope.launch { val n = c.transcriptions.acceptAll(id); app.snackbar.showSnackbar("Accepted $n suggestions") } },
         onDismiss = { showSuggestions = false })
-    if (showExport && t != null) ExportDialog(id, t.title, settings?.exportFormat ?: ExportFormat.TXT, onDismiss = { showExport = false })
+    if (showExport && t != null) ExportDialog({ listOf(c.transcriptions.exportDocument(id)) }, onDismiss = { showExport = false })
     if (showRename && t != null) {
         var name by remember { mutableStateOf(t.title) }
         AlertDialog(onDismissRequest = { showRename = false }, title = { Text("Rename") },
@@ -381,56 +370,7 @@ private fun SuggestionsDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } })
 }
 
-@Composable
-private fun ExportDialog(id: Long, title: String, defaultFormat: ExportFormat, onDismiss: () -> Unit) {
-    val app = LocalApp.current
-    val c = app.appVm.container
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var format by remember { mutableStateOf(defaultFormat) }
-    val fileName = AppStorage.sanitize("$title.${format.extension}")
-
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mimeType)) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val bytes = withContext(Dispatchers.IO) { Exporters.exportToBytes(c.transcriptions.exportDocument(id), format) }
-                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) } }
-            }.onSuccess { app.snackbar.showSnackbar("Saved $fileName") }.onFailure { app.snackbar.showSnackbar("Export failed: ${it.message}") }
-            onDismiss()
-        }
-    }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Export") },
-        text = {
-            Column {
-                ExportFormat.entries.forEach { f ->
-                    Row(Modifier.fillMaxWidth().selectable(f == format) { format = f }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(f == format, { format = f }); Text(f.label)
-                    }
-                }
-                Text("Saved files stay on your device. \"Share\" hands the file to an app you choose.", style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = { TextButton(onClick = { saver.launch(fileName) }) { Text("Save to device") } },
-        dismissButton = {
-            TextButton(onClick = {
-                scope.launch {
-                    runCatching {
-                        val file = withContext(Dispatchers.IO) {
-                            val f = File(c.storage.exportDir, fileName)
-                            f.outputStream().use { Exporters.export(c.transcriptions.exportDocument(id), format, it) }
-                            f
-                        }
-                        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
-                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(format.mimeType)
-                            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share transcript"))
-                    }.onFailure { app.snackbar.showSnackbar("Share failed: ${it.message}") }
-                    onDismiss()
-                }
-            }) { Text("Share…") }
-        })
-}
-
-private fun copyToClipboard(ctx: Context, text: String) {
+fun copyToClipboard(ctx: Context, text: String) {
     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Transcript", text))
 }
 

@@ -3,6 +3,8 @@ package com.offlinetranscriber.live
 import com.offlinetranscriber.AppContainer
 import com.offlinetranscriber.data.AppSettings
 import com.offlinetranscriber.data.PerformanceMode
+import com.offlinetranscriber.export.ExportDocument
+import com.offlinetranscriber.export.ExportSegment
 import com.offlinetranscriber.vocab.CorrectionEngine
 import com.offlinetranscriber.vocab.PromptBuilder
 import com.offlinetranscriber.vocab.TextPipeline
@@ -17,7 +19,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -56,8 +62,9 @@ class LiveController(private val c: AppContainer) {
     // the conversation on screen; continues after a stop until "New"
     private var savedId: Long? = null
     private var title = ""
-    private var terms: List<VocabTerm> = emptyList()
+    @Volatile private var terms: List<VocabTerm> = emptyList()
     private var saver: Job? = null
+    private var vocabularyWatcher: Job? = null
 
     /** Gets ready to receive audio with [feed]. Returns false when something else is already listening. */
     suspend fun begin(source: LiveSource): Boolean = mutex.withLock {
@@ -68,14 +75,23 @@ class LiveController(private val c: AppContainer) {
         if (savedId?.let { c.transcriptions.get(it) == null } == true) reset()
         if (title.isEmpty() || current.value == null) title = (if (source == LiveSource.MICROPHONE) "Live " else "Phone audio ") +
             java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
-        terms = c.vocabulary.termsFor(emptyList())
+        terms = loadTerms()
         val (language, candidates) = languageFor(s)
-        val phrases = PromptBuilder.rank(terms, emptySet()).map { it.phrase }
-        val backend = TinyLiveBackend(c.tiny, phrases, TinyBoost.score(s.vocabularyBoost.strength), lowCpu = s.performanceMode != PerformanceMode.MAXIMUM)   // half the CPU, same accuracy on FLEURS clips
+        val backend = TinyLiveBackend(c.tiny, phrases(terms), TinyBoost.score(s.vocabularyBoost.strength), lowCpu = s.performanceMode != PerformanceMode.MAXIMUM)   // half the CPU, same accuracy on FLEURS clips
         val t = LiveTranscriber(backend, language, candidates, polisher(s, terms), current.value?.text?.value?.paragraphs.orEmpty())
         current.value = t
         t.start()
         _source.value = source
+        // words added or changed while listening count from the next sentence on
+        vocabularyWatcher = scope.launch {
+            combine(c.vocabulary.all.map { l -> l.map { listOf(it.phrase, it.alternatives, it.priority) } }, c.vocabulary.replacements) { k, r -> k to r }
+                .distinctUntilChanged().drop(1).collect {
+                    val fresh = loadTerms()
+                    backend.setPhrases(phrases(fresh))
+                    t.polish = polisher(s, fresh)
+                    terms = fresh
+                }
+        }
         saver = if (s.saveLiveText) scope.launch { while (isActive) { delay(SAVE_EVERY_MS); mutex.withLock { save(t) } } } else null
         true
     }
@@ -93,13 +109,25 @@ class LiveController(private val c: AppContainer) {
         val t = current.value
         if (_source.value == null || t == null) return@withLock
         saver?.cancel()
+        vocabularyWatcher?.cancel()
         t.finish()
         _level.value = 0f
-        withContext(Dispatchers.IO) { t.join(30_000) }
+        withContext(Dispatchers.IO) { t.join(120_000) }
         if (c.settings.current().saveLiveText) save(t)
         val engine = CorrectionEngine(terms)
         if (!engine.isEmpty) c.vocabulary.recordHits(t.text.value.paragraphs.flatMap { engine.analyze(0, it.text).second }.toSet())
         _source.value = null
+    }
+
+    private suspend fun loadTerms() = c.vocabulary.termsFor(emptyList())
+    private fun phrases(terms: List<VocabTerm>) = PromptBuilder.rank(terms, emptySet()).map { it.phrase }
+
+    /** The conversation on screen as a document to share, with any edits made in History. */
+    suspend fun exportDocument(): ExportDocument = mutex.withLock {
+        val t = current.value ?: error("There is no text yet")
+        if (c.settings.current().saveLiveText) save(t)
+        savedId?.takeIf { c.transcriptions.get(it) != null }?.let { return@withLock c.transcriptions.exportDocument(it) }
+        ExportDocument(title, t.text.value.paragraphs.map { ExportSegment(it.startMs, it.endMs, it.text) })
     }
 
     private suspend fun save(t: LiveTranscriber) {

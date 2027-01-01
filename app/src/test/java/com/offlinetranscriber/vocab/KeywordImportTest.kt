@@ -107,6 +107,20 @@ class KeywordImportTest {
         assertEquals(BuiltInCategories.ACRONYM, fromTxt[1].category)
     }
 
+    @Test fun exportKeepsEveryDetail() {
+        val rows = listOf(
+            KeywordExport.Row("Şişli \"Yağmur\" A.Ş.", listOf("sisli yagmur", "Şişli; Yağmur".substringBefore(';')), "Klanten", "shish-lee", "line one\nline two; with | bar", true),
+            KeywordExport.Row("E=mc2", emptyList(), BuiltInCategories.CUSTOM, null, null),
+            KeywordExport.Row("Curaçao", emptyList(), BuiltInCategories.CUSTOM, null, null, true),
+        )
+        fun List<ParsedKeyword>.rows() = map { KeywordExport.Row(it.phrase, it.alternatives, it.category ?: BuiltInCategories.CUSTOM, it.pronunciation, it.notes, it.important) }
+        assertEquals(rows, KeywordImport.parseAuto("\uFEFF" + KeywordExport.toCsv(rows), "words.csv").rows())
+        // Excel in Europe saves the same table with semicolons
+        assertEquals(rows.drop(1), KeywordImport.parseAuto("keyword;alternatives;category;pronunciation;notes;important\r\nE=mc2;;Custom;;;\r\nCuraçao;;Custom;;;yes\r\n", "words.csv").rows())
+        // the plain list has no place for the pronunciation hint or line breaks
+        assertEquals(rows.map { it.copy(pronunciation = null, notes = it.notes?.replace('\n', ' ')?.replace('|', '/')) }, KeywordImport.parseAuto(KeywordExport.toTxt(rows), "words.txt").rows())
+    }
+
     @Test fun guessesCategories() {
         assertEquals(BuiltInCategories.ACRONYM, BuiltInCategories.guess("HPLC"))
         assertEquals(BuiltInCategories.COMPANY, BuiltInCategories.guess("Agilent Technologies"))

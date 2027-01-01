@@ -95,7 +95,7 @@ class VocabularyRepository(private val db: AppDatabase) {
                     val cat = BuiltInCategories.normalize(k.category) ?: defaultCategory ?: BuiltInCategories.guess(k.phrase)
                     newCats.add(cat)
                     toInsert.add(KeywordEntity(phrase = k.phrase, phraseKey = VocabText.duplicateKey(k.phrase),
-                        alternatives = k.alternatives.joinToString("\n"), pronunciation = k.pronunciation, category = cat, notes = k.notes))
+                        alternatives = k.alternatives.joinToString("\n"), pronunciation = k.pronunciation, category = cat, notes = k.notes, priority = k.important))
                 }
                 ImportAction.MERGE_ALTERNATIVES -> {
                     val ex = item.existingId?.let { keywords.get(it) } ?: continue
@@ -112,7 +112,7 @@ class VocabularyRepository(private val db: AppDatabase) {
     }
 
     suspend fun exportRows(): List<KeywordExport.Row> = keywords.all().sortedBy { it.phrase.lowercase() }
-        .map { KeywordExport.Row(it.phrase, it.alternativeList, it.category, it.pronunciation, it.notes) }
+        .map { KeywordExport.Row(it.phrase, it.alternativeList, it.category, it.pronunciation, it.notes, it.priority) }
 
     /** Vocabulary for a transcription run (all, or only the chosen categories). */
     suspend fun termsFor(categoriesFilter: List<String>): List<VocabTerm> {

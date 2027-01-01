@@ -19,6 +19,8 @@ object TinyAsrNative {
     @JvmStatic external fun nativeFree(models: Long)
     @JvmStatic external fun nativeLanguages(models: Long): String
     @JvmStatic external fun nativeSessionNew(models: Long, language: String, lowCpu: Boolean, phrases: String?, score: Float): Long
+    /** Newline-separated phrases for the words that follow; null clears them. */
+    @JvmStatic external fun nativeSessionSetPhrases(session: Long, phrases: String?, score: Float)
     @JvmStatic external fun nativeSessionPush(session: Long, pcm: FloatArray): String?
     @JvmStatic external fun nativeSessionFinish(session: Long): String?
     @JvmStatic external fun nativeSessionFree(session: Long)

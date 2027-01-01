@@ -2,6 +2,7 @@ package com.offlinetranscriber.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -129,13 +130,15 @@ fun AppRoot(appVm: AppViewModel) {
                     }
                 },
             ) { padding ->
-                NavHost(nav, startDestination = "live", modifier = Modifier.padding(padding)) {
+                NavHost(nav, startDestination = "live", modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
                     composable("live") { LiveScreen() }
                     composable("transcribe?job={job}", arguments = listOf(navArgument("job") { type = NavType.LongType; defaultValue = -1L })) {
                         TranscribeScreen(it.arguments?.getLong("job")?.takeIf { id -> id > 0 })
                     }
                     composable("vocabulary") { VocabularyScreen() }
-                    composable("vocabulary/bulk") { BulkAddScreen() }
+                    composable("vocabulary/bulk?pick={pick}", arguments = listOf(navArgument("pick") { type = NavType.BoolType; defaultValue = false })) {
+                        BulkAddScreen(it.arguments?.getBoolean("pick") == true)
+                    }
                     composable("models") { ModelsScreen() }
                     composable("history") { HistoryScreen() }
                     composable("settings") { SettingsScreen() }

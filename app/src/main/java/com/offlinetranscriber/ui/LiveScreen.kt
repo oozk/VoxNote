@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
@@ -44,6 +46,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
@@ -95,6 +99,8 @@ fun LiveScreen() {
     val listening = source != null
     var menu by remember { mutableStateOf(false) }
     var stopping by remember { mutableStateOf(false) }
+    var addingWord by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     LaunchedEffect(listening) { if (!listening) stopping = false }
 
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { LiveTranscriptionService.start(ctx) }
@@ -138,12 +144,7 @@ fun LiveScreen() {
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Filled.Add, null) }, enabled = !listening && !text.isEmpty,
                         onClick = { menu = false; scope.launch { c.live.clear() } })
-                    DropdownMenuItem(text = { Text("Copy text") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, enabled = !text.isEmpty,
-                        onClick = {
-                            menu = false
-                            ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("VoxNote", text.plain()))
-                        })
-                    DropdownMenuItem(text = { Text("Share text") }, enabled = !text.isEmpty, onClick = {
+                    DropdownMenuItem(text = { Text("Share as message") }, enabled = !text.isEmpty, onClick = {
                         menu = false
                         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.plain()), null))
                     })
@@ -163,6 +164,14 @@ fun LiveScreen() {
         val level by c.live.level.collectAsStateWithLifecycle()
         val shownLevel by animateFloatAsState(level, label = "level")
         if (listening) LinearProgressIndicator(progress = { shownLevel }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Add word", Icons.Filled.Add, true) { addingWord = true }
+            ActionButton("Copy", Icons.Filled.ContentCopy, !text.isEmpty) {
+                copyToClipboard(ctx, text.plain())
+                scope.launch { app.snackbar.showSnackbar("Text copied") }
+            }
+            ActionButton("Share", Icons.Filled.IosShare, text.paragraphs.isNotEmpty()) { sharing = true }
+        }
         Button(
             onClick = {
                 if (!listening) start()
@@ -183,7 +192,17 @@ fun LiveScreen() {
                 fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
     }
+    if (addingWord) KeywordEditor(null, onDismiss = { addingWord = false })
+    if (sharing) ExportDialog({ listOf(c.live.exportDocument()) }, onDismiss = { sharing = false })
 }
+
+@Composable
+private fun RowScope.ActionButton(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) =
+    FilledTonalButton(onClick, Modifier.weight(1f).heightIn(min = 52.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Icon(icon, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, maxLines = 1)
+    }
 
 @Composable
 private fun Status(text: LiveText, source: LiveSource?) {

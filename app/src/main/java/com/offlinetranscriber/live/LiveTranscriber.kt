@@ -62,7 +62,7 @@ class LiveTranscriber(
     language: String,
     candidates: List<String>,
     /** Vocabulary, replacements and clean-up: (recognised text, language) -> shown text. */
-    private val polish: (String, String) -> String = { t, _ -> t },
+    @Volatile var polish: (String, String) -> String = { t, _ -> t },
     /** Text of this conversation from before (pause and continue). */
     initial: List<LiveParagraph> = emptyList(),
 ) {
