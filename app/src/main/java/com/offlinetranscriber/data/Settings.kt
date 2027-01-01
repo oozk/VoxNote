@@ -47,7 +47,6 @@ data class AppSettings(
     val preserveOriginal: Boolean = true,
     val exportFormat: ExportFormat = ExportFormat.TXT,
     val exportIncludeTimestamps: Boolean = true,
-    val transcribeAfterRecording: Boolean = true,
     val allowLowMemoryLoad: Boolean = false,
     val onboardingDone: Boolean = false,
     /** Silero VAD: transcribe only speech, skip silence (whisper.cpp models). */
@@ -58,16 +57,22 @@ data class AppSettings(
     val languageStarter: Boolean = true,
     /** Voice input: stop after this many ms of silence once speech started. */
     val voiceSilenceMs: Int = 1500,
-    /** Recording: stop automatically after this many seconds of silence (0 = never). */
-    val recordingAutoStopSec: Int = 0,
-    /** Show live captions while recording. */
-    val liveCaptions: Boolean = false,
-    /** Pause music/videos from other apps while recording. */
+    /** Pause music/videos from other apps during dictation. */
     val pauseOtherAudio: Boolean = true,
     /** Shade parts the engine was unsure about. */
     val highlightUncertain: Boolean = true,
     /** Identify speakers by default when a speaker model is installed. */
     val identifySpeakers: Boolean = false,
+    /** Live transcription: a language code, or "auto" to detect it among [myLanguages]. */
+    val liveLanguage: String = "auto",
+    /** Languages the user speaks (codes of installed packs); empty = from the phone's language settings. */
+    val myLanguages: List<String> = emptyList(),
+    /** Text size of the live transcript in sp. */
+    val liveTextSize: Int = 28,
+    /** Keep the text of live transcriptions in History (audio is never kept). */
+    val saveLiveText: Boolean = true,
+    /** TinyASR was made the default model once; later choices of the user are respected. */
+    val tinyDefaultApplied: Boolean = false,
 ) {
     fun effectiveThreads(cpuCount: Int = Runtime.getRuntime().availableProcessors()): Int {
         if (threads > 0) return threads.coerceIn(1, cpuCount.coerceAtLeast(1))
@@ -99,18 +104,20 @@ data class AppSettings(
                 preserveOriginal = b("preserveOriginal", d.preserveOriginal),
                 exportFormat = m["exportFormat"]?.let { runCatching { ExportFormat.valueOf(it) }.getOrNull() } ?: d.exportFormat,
                 exportIncludeTimestamps = b("exportIncludeTimestamps", d.exportIncludeTimestamps),
-                transcribeAfterRecording = b("transcribeAfterRecording", d.transcribeAfterRecording),
                 allowLowMemoryLoad = b("allowLowMemoryLoad", d.allowLowMemoryLoad),
                 onboardingDone = b("onboardingDone", d.onboardingDone),
                 skipSilence = b("skipSilence", d.skipSilence),
                 removeFillers = b("removeFillers", d.removeFillers),
                 languageStarter = b("languageStarter", d.languageStarter),
                 voiceSilenceMs = m["voiceSilenceMs"]?.toIntOrNull() ?: d.voiceSilenceMs,
-                recordingAutoStopSec = m["recordingAutoStopSec"]?.toIntOrNull() ?: d.recordingAutoStopSec,
-                liveCaptions = b("liveCaptions", d.liveCaptions),
                 pauseOtherAudio = b("pauseOtherAudio", d.pauseOtherAudio),
                 highlightUncertain = b("highlightUncertain", d.highlightUncertain),
                 identifySpeakers = b("identifySpeakers", d.identifySpeakers),
+                liveLanguage = m["liveLanguage"] ?: d.liveLanguage,
+                myLanguages = m["myLanguages"]?.split(',')?.filter { it.isNotBlank() } ?: d.myLanguages,
+                liveTextSize = m["liveTextSize"]?.toIntOrNull() ?: d.liveTextSize,
+                saveLiveText = b("saveLiveText", d.saveLiveText),
+                tinyDefaultApplied = b("tinyDefaultApplied", d.tinyDefaultApplied),
             )
         }
 
@@ -131,18 +138,20 @@ data class AppSettings(
             put("preserveOriginal", s.preserveOriginal.toString())
             put("exportFormat", s.exportFormat.name)
             put("exportIncludeTimestamps", s.exportIncludeTimestamps.toString())
-            put("transcribeAfterRecording", s.transcribeAfterRecording.toString())
             put("allowLowMemoryLoad", s.allowLowMemoryLoad.toString())
             put("onboardingDone", s.onboardingDone.toString())
             put("skipSilence", s.skipSilence.toString())
             put("removeFillers", s.removeFillers.toString())
             put("languageStarter", s.languageStarter.toString())
             put("voiceSilenceMs", s.voiceSilenceMs.toString())
-            put("recordingAutoStopSec", s.recordingAutoStopSec.toString())
-            put("liveCaptions", s.liveCaptions.toString())
             put("pauseOtherAudio", s.pauseOtherAudio.toString())
             put("highlightUncertain", s.highlightUncertain.toString())
             put("identifySpeakers", s.identifySpeakers.toString())
+            put("liveLanguage", s.liveLanguage)
+            put("myLanguages", s.myLanguages.joinToString(","))
+            put("liveTextSize", s.liveTextSize.toString())
+            put("saveLiveText", s.saveLiveText.toString())
+            put("tinyDefaultApplied", s.tinyDefaultApplied.toString())
         }
     }
 }

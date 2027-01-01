@@ -2,83 +2,311 @@ package com.offlinetranscriber.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.offlinetranscriber.audio.DeviceAudioCaptureService
-import com.offlinetranscriber.util.Format
+import com.offlinetranscriber.live.LiveSource
+import com.offlinetranscriber.live.LiveText
+import com.offlinetranscriber.live.LiveTranscriptionService
+import com.offlinetranscriber.live.TinyLang
+import kotlinx.coroutines.launch
 
-/** Live captions for audio playing on this phone (videos, podcasts, calls on speaker). */
+/** The home screen: what people say appears as large text while they speak. */
 @Composable
 fun LiveScreen() {
     val app = LocalApp.current
     val c = app.appVm.container
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar("Live captions", showBack = true)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (Build.VERSION.SDK_INT < 29) {
-                InfoBanner("Captioning other apps' audio needs Android 10 or newer.", warning = true)
-                return@Column
-            }
-            val state by DeviceAudioCaptureService.state.collectAsStateWithLifecycle()
-            val captioner by c.captioner.collectAsStateWithLifecycle()
-            val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-                if (r.resultCode == Activity.RESULT_OK && r.data != null) DeviceAudioCaptureService.start(ctx, r.resultCode, r.data!!)
-            }
-            val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-                if (ok) projection.launch(ctx.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
-            }
-            InfoBanner("Captions audio that other apps play, on this device. Android asks you to allow screen capture; only the sound is used. " +
-                "Some apps (many streaming services) block capture, and their sound will be silent.")
-            when (val s = state) {
-                is DeviceAudioCaptureService.Companion.State.Capturing -> {
-                    Text("Listening to device audio · ${Format.duration(s.elapsedMs)}", style = MaterialTheme.typography.titleMedium)
-                    LinearProgressIndicator(progress = { s.level }, modifier = Modifier.fillMaxWidth())
-                    BigButton("Stop and save", Icons.Filled.Stop, { DeviceAudioCaptureService.stop(ctx) })
-                }
-                else -> {
-                    if (s is DeviceAudioCaptureService.Companion.State.Error) InfoBanner(s.message, warning = true)
-                    if (s is DeviceAudioCaptureService.Companion.State.Saved && s.transcriptionId != null) {
-                        SectionCard("Saved (${Format.duration(s.durationMs)})") {
-                            Text("The captured audio was saved. Transcribe it for an accurate, timestamped transcript.")
-                            BigButton("Transcribe it", Icons.Filled.Subtitles, {
-                                DeviceAudioCaptureService.state.value = DeviceAudioCaptureService.Companion.State.Idle
-                                app.go("transcribe?job=${s.transcriptionId}")
-                            })
-                        }
-                    }
-                    BigButton("Start live captions", Icons.Filled.ClosedCaption, {
-                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                            projection.launch(ctx.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
-                        else mic.launch(Manifest.permission.RECORD_AUDIO)
-                    })
-                }
-            }
-            captioner?.let { LiveCaptionsView(it) }
+    val scope = rememberCoroutineScope()
+    val source by c.live.source.collectAsStateWithLifecycle()
+    val text by c.live.text.collectAsStateWithLifecycle()
+    val problem by c.live.problem.collectAsStateWithLifecycle()
+    val settings by c.settings.settings.collectAsStateWithLifecycle(null)
+    val autoStart by app.appVm.startListening.collectAsStateWithLifecycle()
+    val listening = source != null
+    var menu by remember { mutableStateOf(false) }
+    var stopping by remember { mutableStateOf(false) }
+    LaunchedEffect(listening) { if (!listening) stopping = false }
+
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { LiveTranscriptionService.start(ctx) }
+    fun listen() {
+        // Android only shows the "Listening" notification with its Stop button when this is allowed
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else LiveTranscriptionService.start(ctx)
+    }
+    val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data
+        if (Build.VERSION.SDK_INT >= 29 && r.resultCode == Activity.RESULT_OK && data != null) DeviceAudioCaptureService.start(ctx, r.resultCode, data)
+    }
+    fun capturePhone() = projection.launch(ctx.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+    var forPhoneAudio by remember { mutableStateOf(false) }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) c.live.problem.value = "VoxNote needs the microphone to hear speech. Allow it in Android Settings › Apps › VoxNote › Permissions."
+        else if (forPhoneAudio) capturePhone() else listen()
+    }
+    fun start(phoneAudio: Boolean = false) {
+        forPhoneAudio = phoneAudio
+        when {
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> mic.launch(Manifest.permission.RECORD_AUDIO)
+            phoneAudio -> capturePhone()
+            else -> listen()
         }
     }
+    LaunchedEffect(autoStart) {
+        if (autoStart) { app.appVm.startListening.value = false; if (c.live.source.value == null) start() }
+    }
+
+    // people look at the screen without touching it
+    val view = LocalView.current
+    DisposableEffect(listening) { view.keepScreenOn = listening; onDispose { view.keepScreenOn = false } }
+
+    Column(Modifier.fillMaxSize()) {
+        AppTopBar("VoxNote") {
+            LanguageButton(text)
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Filled.MoreVert, "More")
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Filled.Add, null) }, enabled = !listening && !text.isEmpty,
+                        onClick = { menu = false; scope.launch { c.live.clear() } })
+                    DropdownMenuItem(text = { Text("Copy text") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, enabled = !text.isEmpty,
+                        onClick = {
+                            menu = false
+                            ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("VoxNote", text.plain()))
+                        })
+                    DropdownMenuItem(text = { Text("Share text") }, enabled = !text.isEmpty, onClick = {
+                        menu = false
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.plain()), null))
+                    })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("Larger text") }, onClick = { scope.launch { c.settings.update { it.copy(liveTextSize = (it.liveTextSize + 4).coerceAtMost(56)) } } })
+                    DropdownMenuItem(text = { Text("Smaller text") }, onClick = { scope.launch { c.settings.update { it.copy(liveTextSize = (it.liveTextSize - 4).coerceAtLeast(16)) } } })
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Transcribe sound from this phone") }, enabled = !listening, onClick = { menu = false; start(phoneAudio = true) })
+                    }
+                }
+            }
+        }
+        (text.error ?: problem)?.let { InfoBanner(it, Modifier.padding(horizontal = 16.dp), warning = true) }
+        LiveTextView(text, settings?.liveTextSize ?: 28, listening, Modifier.weight(1f))
+        Status(text, source)
+        val level by c.live.level.collectAsStateWithLifecycle()
+        val shownLevel by animateFloatAsState(level, label = "level")
+        if (listening) LinearProgressIndicator(progress = { shownLevel }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        Button(
+            onClick = {
+                if (!listening) start()
+                else {
+                    stopping = true
+                    if (source == LiveSource.MICROPHONE) LiveTranscriptionService.stop(ctx)
+                    else if (Build.VERSION.SDK_INT >= 29) DeviceAudioCaptureService.stop(ctx)
+                }
+            },
+            enabled = !stopping,
+            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 64.dp),
+            colors = if (listening) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+                else ButtonDefaults.buttonColors(),
+        ) {
+            Icon(if (listening) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(when { stopping -> "Finishing…"; listening -> "Stop"; text.isEmpty -> "Start listening"; else -> "Continue listening" },
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun Status(text: LiveText, source: LiveSource?) {
+    val s = when {
+        source == null -> null
+        !text.ready -> "Getting ready…"
+        text.behindMs > 3000 -> "Catching up, ${text.behindMs / 1000} s behind"
+        source == LiveSource.DEVICE_AUDIO -> "Listening to this phone's sound"
+        else -> "Listening"
+    }
+    val skipped = if (text.skippedMs > 0) "${text.skippedMs / 1000} s was skipped because this phone could not keep up." else null
+    listOfNotNull(s, skipped).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+        Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun LiveTextView(text: LiveText, size: Int, listening: Boolean, modifier: Modifier) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // follow the newest words until the reader scrolls up
+    var follow by remember { mutableStateOf(true) }
+    val atEnd by remember { derivedStateOf { !list.canScrollForward } }
+    LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress) follow = atEnd }
+    val joined = text.partial.isNotEmpty() && text.partialContinues && text.paragraphs.isNotEmpty()
+    val rows = text.paragraphs.size + if (text.partial.isNotEmpty() && !joined) 1 else 0
+    val soft = SpanStyle(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))   // words that can still change
+    LaunchedEffect(rows, text.partial, text.paragraphs.lastOrNull()?.text, size) {
+        if (follow && rows > 0) { list.scrollToItem(rows); follow = true }
+    }
+    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = size.sp, lineHeight = (size * 1.35f).sp)
+    Box(modifier.fillMaxWidth()) {
+        if (text.isEmpty) {
+            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (listening) "Speak, and the words appear here." else "Turns speech into text while people talk.", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(8.dp))
+                Text("Works offline. Audio is not recorded and nothing leaves this phone.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else SelectionContainer {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy((size * 0.6f).dp)) {
+                itemsIndexed(text.paragraphs) { i, p ->
+                    Column {
+                        if (i > 0 && text.paragraphs[i - 1].language != p.language)
+                            Text(TinyLang.label(p.language), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        if (joined && i == text.paragraphs.lastIndex) Text(buildAnnotatedString { append(p.text); append(' '); withStyle(soft) { append(text.partial) } }, style = style)
+                        else Text(p.text, style = style)
+                    }
+                }
+                if (text.partial.isNotEmpty() && !joined) item {
+                    Text(buildAnnotatedString { withStyle(soft) { append(text.partial) } }, style = style)
+                }
+                item { Spacer(Modifier.height(1.dp)) }
+            }
+        }
+        if (!follow && !atEnd) SmallFloatingActionButton(
+            onClick = { follow = true; scope.launch { list.animateScrollToItem(rows) } },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        ) { Icon(Icons.Filled.KeyboardArrowDown, "Go to the newest text") }
+    }
+}
+
+/** Shows the language in use; one tap changes it. */
+@Composable
+private fun LanguageButton(text: LiveText) {
+    val c = LocalApp.current.appVm.container
+    val scope = rememberCoroutineScope()
+    val settings by c.settings.settings.collectAsStateWithLifecycle(null)
+    var open by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    var mine by remember { mutableStateOf<List<String>>(emptyList()) }
+    val s = settings ?: return
+    LaunchedEffect(s.myLanguages, open) { mine = c.myLanguages() }
+    val auto = s.liveLanguage == "auto"
+    fun pick(code: String) { open = false; scope.launch { c.settings.update { it.copy(liveLanguage = code) }; c.live.languageChanged() } }
+
+    AssistChip(onClick = { open = true }, label = {
+        Text(when {
+            !auto -> TinyLang.label(c.tinyPacks.resolve(s.liveLanguage) ?: s.liveLanguage)
+            mine.size > 1 -> text.language?.takeIf { text.ready }?.let { "Auto: ${TinyLang.label(it)}" } ?: "Auto"
+            else -> mine.firstOrNull()?.let { TinyLang.label(it) } ?: "Language"
+        }, maxLines = 1)
+    }, trailingIcon = {
+        Icon(Icons.Filled.ArrowDropDown, null)
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            if (mine.size > 1) DropdownMenuItem(text = { Text("Detect automatically") }, onClick = { pick("auto") }, trailingIcon = { if (auto) Icon(Icons.Filled.Check, "Selected") })
+            mine.forEach { l ->
+                DropdownMenuItem(text = { Text(TinyLang.label(l)) }, onClick = { pick(l) },
+                    trailingIcon = { if (!auto && c.tinyPacks.resolve(s.liveLanguage) == l) Icon(Icons.Filled.Check, "Selected") })
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("My languages…") }, onClick = { open = false; choosing = true })
+        }
+    })
+    if (choosing) MyLanguagesDialog(mine, onDismiss = { choosing = false }) { chosen ->
+        choosing = false
+        scope.launch {
+            c.settings.update { it.copy(myLanguages = chosen, liveLanguage = "auto") }
+            c.live.languageChanged()
+        }
+    }
+}
+
+@Composable
+private fun MyLanguagesDialog(current: List<String>, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
+    val app = LocalApp.current
+    val all = remember { app.appVm.container.tinyPacks.languages() }
+    var chosen by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Languages you hear") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("VoxNote switches between these by itself. Choose only the ones you need: a short list makes fewer mistakes.", style = MaterialTheme.typography.bodyMedium)
+                all.sortedBy { TinyLang.label(it) }.forEach { l ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(l in chosen, { on -> chosen = if (on) chosen + l else chosen - l })
+                        Text(TinyLang.label(l))
+                    }
+                }
+                TextButton(onClick = { onDismiss(); app.go("models") }) { Text("Add more languages…") }
+            }
+        },
+        confirmButton = { TextButton(enabled = chosen.isNotEmpty(), onClick = { onSave(chosen) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

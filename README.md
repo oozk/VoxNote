@@ -1,9 +1,11 @@
-# VoxNote — offline transcription for Android
+# VoxNote: live, offline speech to text for Android
 
-Native Android app (Kotlin + Jetpack Compose + C++/NDK) that turns speech into text **entirely on the
-device**. It runs two local inference engines: whisper.cpp (Whisper GGML models) and transcribe.cpp
-(GGUF models such as Parakeet, Moonshine, SenseVoice, Whisper GGUF, plus the Sortformer speaker model).
+Native Android app (Kotlin + Jetpack Compose + Rust/C++) that shows what people say **as they say it**,
+like Google's Live Transcribe, but **entirely on the device**. It is based on
+[TinyASR](https://github.com/dkaraush/tinyasr), the small streaming speech recogniser released by Telegram.
 
+* **Live, not recorded.** Open the app, tap Listen, and words appear while you speak. Microphone audio is never
+  written to storage; only the text is saved (and that can be turned off).
 * **No internet permission.** The APK does not request `android.permission.INTERNET`, so Android
   itself blocks every network socket from the app. No analytics, ads, accounts or cloud backup.
 * **Use it anywhere.** VoxNote is a system speech service, a voice-input popup for keyboards and
@@ -15,16 +17,17 @@ device**. It runs two local inference engines: whisper.cpp (Whisper GGML models)
 
 | Area | What's included |
 |---|---|
-| Engines | **whisper.cpp v1.9.5**: GGML Whisper tiny to large-v3-turbo, keyword boost, Silero VAD. **transcribe.cpp 0.4.2**: GGUF Parakeet (fast, 25 European languages), Moonshine, SenseVoice, Canary, Whisper GGUF and more. CPU, configurable threads and quality, auto or manual language |
+| Live | **TinyASR**: streaming text with punctuation, large adjustable type, automatic switching between your languages, My Vocabulary while speaking, works with the screen off. Also for **audio played by other apps** (Android 10+) |
+| Languages | Bundled: English, Dutch, French, German, Turkish, and the others in the same packs (Ukrainian, Russian, Swedish, Norwegian, Danish, Icelandic, Afrikaans, Azerbaijani). More packs (75 languages in all) can be imported |
+| Optional engines | For audio files and dictation, when you import a model. **whisper.cpp v1.9.5**: GGML Whisper tiny to large-v3-turbo, keyword boost, Silero VAD. **transcribe.cpp 0.4.2**: GGUF Parakeet (fast, 25 European languages), Moonshine, SenseVoice, Canary, Whisper GGUF and more. CPU, configurable threads and quality, auto or manual language |
 | Long audio | Chunks cut at pauses, progress and ETA, cancel, resume after interruption, foreground service |
-| Silence | Bundled **Silero VAD** skips silence (faster, no invented text in pauses). An energy endpointer auto-stops dictation and, optionally, recordings |
+| Silence | Bundled **Silero VAD** skips silence (faster, no invented text in pauses). An energy endpointer auto-stops dictation |
 | Speakers | Optional **Sortformer** speaker model labels who is speaking. In the editor, rename speakers, merge two labels for one person, or move one part to another speaker. Exports include names |
 | Vocabulary assistance | Prompt context (whisper), decoder keyword boost (whisper), native vocabulary lists (models that support them), local correction suggestions, exact replacements, filler and stutter removal, a punctuation hint per language. Each is labelled honestly |
 | Voice input | System `RecognitionService`, `RECOGNIZE_SPEECH` popup (SwiftKey, website voice search), voice keyboard (for keyboards whose mic key switches to a voice keyboard, e.g. HeliBoard and FlorisBoard). Gboard can't use it |
-| Live captions | While recording, and for **audio played by other apps** (playback capture, Android 10+). Captured audio is saved so you can transcribe it properly afterwards |
-| Audio | Recorder (16 kHz WAV, pause/resume, level meter, works with the screen off, pauses other audio). Import from storage, the Share menu and "Open with": WAV, MP3, M4A/AAC, FLAC, OGG, OPUS, video sound |
+| Audio files | Import from storage, the Share menu and "Open with": WAV, MP3, M4A/AAC, FLAC, OGG, OPUS, video sound |
 | Transcript | Edit, restore original, uncertain parts shaded, search, find and replace, tap to play, suggestions with accept/reject/undo. Export TXT, timestamped TXT, DOCX, SRT, VTT (speaker voice tags), Markdown, JSON |
-| Shortcuts | Quick Settings tile and home-screen widget (one tap to record), saved **modes** (model, language, vocabulary categories, speakers, filler removal) |
+| Shortcuts | Quick Settings tile and home-screen widget (one tap to listen), saved **modes** (model, language, vocabulary categories, speakers, filler removal) |
 | Models | Import by copy or register in place. GGML and GGUF compatibility is read from the file, then confirmed by a real load. Speaker, VAD and LLM files are recognised. RAM check before loading. Optional Hugging Face catalogue opened in the browser |
 
 ## Documentation
@@ -38,7 +41,7 @@ device**. It runs two local inference engines: whisper.cpp (Whisper GGML models)
 
 ## Licences
 
-App code: yours. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
+App code: yours. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
 `*/src/main/cpp/third_party/`). Models you download carry their own licences: Whisper is MIT,
-Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. `jfk.wav` comes from the
-whisper.cpp repository.
+Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. Test audio:
+`app/src/test/resources/README.md`.

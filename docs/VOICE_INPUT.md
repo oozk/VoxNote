@@ -12,8 +12,8 @@ Vocabulary, your replacements and filler removal, entirely on the device.
 **Gboard** only uses Google's own voice typing, so it can't hand speech to VoxNote.
 
 Notes
-* Grant the microphone permission once in the app: open Home › Voice input in other apps › *Try voice input*.
+* Grant the microphone permission once in the app: open Settings › Voice input in other apps › *Try voice input*.
 * If Android shows a chooser, pick VoxNote and choose **Always**.
 * Dictation applies only corrections at or above the auto-apply threshold (listed spellings), because
-  there is no review step. Full suggestions are available for recordings and files.
-* Fast models feel best: Parakeet 110M or Whisper base/small quantized.
+  there is no review step. Full suggestions are available for audio files.
+* TinyASR is the default. Here the text appears when you stop speaking; the live screen shows it while you speak.

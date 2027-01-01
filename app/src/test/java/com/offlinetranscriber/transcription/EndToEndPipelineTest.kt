@@ -61,7 +61,7 @@ class EndToEndPipelineTest {
         assertEquals("tiny", m.sizeClass)
         assertTrue(c.models.verify(m).isSuccess)
         assertEquals(1, c.models.get(id)!!.verified)
-        assertEquals(id, c.settings.current().defaultModelId)
+        c.models.setDefault(id)   // the built-in TinyASR is the default otherwise
         return id
     }
 

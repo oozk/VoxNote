@@ -46,6 +46,12 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize()) {
         AppTopBar("Settings")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionCard("Live transcription") {
+                LabeledSwitch("Keep the text in History", "Only text is kept. Live audio is never saved.", st.saveLiveText, { v -> set { it.copy(saveLiveText = v) } })
+                Text("Text size: ${st.liveTextSize}", style = MaterialTheme.typography.bodyLarge)
+                Slider(st.liveTextSize.toFloat(), { v -> set { it.copy(liveTextSize = v.toInt()) } }, valueRange = 16f..56f)
+                Text("Language, My Vocabulary and filler-word settings also apply to live text.", style = MaterialTheme.typography.bodySmall)
+            }
             SectionCard("Transcription") {
                 Chooser("Default model", models.filter { it.compatible && it.role == "asr" }, models.firstOrNull { it.id == st.defaultModelId }, { it.displayName },
                     { m -> set { it.copy(defaultModelId = m.id) } })
@@ -95,15 +101,11 @@ fun SettingsScreen() {
             SectionCard("Voice input in other apps") {
                 Chooser("Stop listening after a pause of", listOf(800, 1200, 1500, 2000, 3000), st.voiceSilenceMs,
                     { "${it / 1000.0} seconds" }, { v -> set { it.copy(voiceSilenceMs = v) } })
-                Text("See Home › Voice input for how to use VoxNote from your keyboard.", style = MaterialTheme.typography.bodySmall)
             }
-            SectionCard("Recording & export") {
-                LabeledSwitch("Transcribe after recording", null, st.transcribeAfterRecording, { v -> set { it.copy(transcribeAfterRecording = v) } })
-                LabeledSwitch("Live captions while recording", "Uses more battery.", st.liveCaptions, { v -> set { it.copy(liveCaptions = v) } })
-                LabeledSwitch("Pause other audio while recording", "Music and videos pause during recording and dictation.", st.pauseOtherAudio,
+            VoiceInputCard()
+            SectionCard("Dictation & export") {
+                LabeledSwitch("Pause other audio during dictation", "Music and videos pause while you dictate into another app.", st.pauseOtherAudio,
                     { v -> set { it.copy(pauseOtherAudio = v) } })
-                Chooser("Stop recording after silence", listOf(0, 5, 10, 30, 60), st.recordingAutoStopSec,
-                    { if (it == 0) "Never" else "$it seconds" }, { v -> set { it.copy(recordingAutoStopSec = v) } })
                 Chooser("Preferred export format", ExportFormat.entries, st.exportFormat, { it.label }, { f -> set { it.copy(exportFormat = f) } })
             }
             val modes by c.db.modes().observeAll().collectAsStateWithLifecycle(emptyList())
@@ -116,15 +118,15 @@ fun SettingsScreen() {
                 }
             }
             SectionCard("Privacy") {
-                InfoBanner("This app has no internet permission. Recording, transcription, vocabulary, editing, export and history all work in airplane mode. " +
+                InfoBanner("This app has no internet permission. Live transcription, vocabulary, editing, export and history all work in airplane mode. " +
                     "No analytics, no ads, no accounts, no cloud backup.", icon = Icons.Outlined.Lock)
                 BigButton("Delete all app data", Icons.Filled.DeleteForever, { confirmWipe = true }, secondary = true)
             }
-            Text("VoxNote ${BuildConfig.VERSION_NAME} · ${c.engines.systemInfo()} · ${c.engines.secondEngineInfo()}", style = MaterialTheme.typography.bodySmall,
+            Text("VoxNote ${BuildConfig.VERSION_NAME} · ${c.tiny.version()} · ${c.engines.systemInfo()} · ${c.engines.secondEngineInfo()}", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (confirmWipe) ConfirmDialog("Delete all app data?",
-        "All recordings, transcripts, models, keywords and settings will be permanently deleted from this device.", "Delete everything",
+        "All transcripts, imported audio, models, keywords and settings will be permanently deleted from this device.", "Delete everything",
         onConfirm = { scope.launch { c.deleteAllData(); app.snackbar.showSnackbar("All app data deleted") } }, onDismiss = { confirmWipe = false }, destructive = true)
 }

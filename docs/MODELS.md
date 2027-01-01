@@ -1,6 +1,21 @@
-# Importing speech models from Hugging Face
+# Language packs and models
 
-VoxNote has two engines:
+## TinyASR language packs (live text)
+Live text, dictation and audio files use TinyASR. English, Dutch, French, German and Turkish are built in, so nothing
+has to be downloaded. For another language:
+
+1. On <https://github.com/dkaraush/tinyasr/tree/main/models> open the pack that names your language (`.tzf.gz`,
+   30–40 MB) and download it.
+2. In VoxNote open **Models & languages › Add a downloaded language** and pick the file.
+3. Add the language with the language button at the top of the live screen, under *My languages*.
+
+TinyASR recognises one language at a time. With *Automatic*, VoxNote also runs its language detector and switches when it
+is sure that another of **your** languages is spoken, so keep that list short. Switching needs one to three seconds of
+speech; a few words in another language inside a sentence are not switched.
+
+# Optional models from Hugging Face
+
+For audio files and dictation you can import other models. Speaker labels need one of these. Two engines run them:
 
 * **whisper.cpp**: Whisper models in GGML format (`ggml-*.bin`) from
   <https://huggingface.co/ggerganov/whisper.cpp/tree/main>.

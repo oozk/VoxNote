@@ -3,6 +3,7 @@ package com.offlinetranscriber.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.offlinetranscriber.engine.ENGINE_TINYASR
 import com.offlinetranscriber.engine.EngineManager
 import com.offlinetranscriber.engine.ModelInspection
 import com.offlinetranscriber.engine.ModelInspector
@@ -26,6 +27,23 @@ class ModelRepository(
 
     suspend fun get(id: Long) = dao.get(id)
     suspend fun all() = dao.all()
+
+    /**
+     * Lists the built-in TinyASR next to imported models, with its installed languages. It becomes the
+     * default once, also for people who used another model before; they can choose theirs again.
+     */
+    suspend fun ensureBuiltIn(languages: List<String>) {
+        val langs = languages.joinToString(",")
+        val old = dao.all().firstOrNull { it.engine == ENGINE_TINYASR }
+        val id = when {
+            old == null -> dao.insert(ModelEntity(displayName = "TinyASR", filePath = null, contentUri = null, sizeBytes = 0, format = "built in",
+                sizeClass = null, quantization = "int4", multilingual = true, compatible = true, compatibilityMessage = "Built in. Used for live transcription.",
+                verified = 1, engine = ENGINE_TINYASR, languages = langs))
+            old.languages != langs -> { dao.update(old.copy(languages = langs)); old.id }
+            else -> old.id
+        }
+        if (!settings.current().tinyDefaultApplied) settings.update { it.copy(defaultModelId = id, tinyDefaultApplied = true) }
+    }
 
     /** The installed speaker-identification model, if any. */
     suspend fun speakerModel(): ModelEntity? = dao.all().firstOrNull { it.role == ROLE_DIARIZE && it.compatible && it.verified >= 0 }

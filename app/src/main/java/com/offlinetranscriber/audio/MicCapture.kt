@@ -24,7 +24,8 @@ class MicCapture(private val onFrames: (FloatArray) -> Unit, private val onError
                 rec.startRecording()
                 while (running) {
                     val n = rec.read(buf, 0, buf.size)
-                    if (n <= 0) continue
+                    if (n < 0) throw IllegalStateException("The microphone stopped (error $n)")
+                    if (n == 0) continue
                     val f = FloatArray(n) { buf[it] / 32768f }
                     onFrames(if (resampler.isPassthrough) f else resampler.process(f))
                 }

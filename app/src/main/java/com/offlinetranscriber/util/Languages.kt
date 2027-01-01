@@ -1,6 +1,6 @@
 package com.offlinetranscriber.util
 
-/** Languages supported by multilingual Whisper models (code -> English name). */
+/** Languages the speech engines can recognise (code -> English name). */
 object Languages {
     val ALL: List<Pair<String, String>> = listOf(
         "en" to "English", "zh" to "Chinese", "de" to "German", "es" to "Spanish", "ru" to "Russian",
@@ -23,6 +23,7 @@ object Languages {
         "sa" to "Sanskrit", "lb" to "Luxembourgish", "my" to "Myanmar", "bo" to "Tibetan", "tl" to "Tagalog",
         "mg" to "Malagasy", "as" to "Assamese", "tt" to "Tatar", "haw" to "Hawaiian", "ln" to "Lingala",
         "ha" to "Hausa", "ba" to "Bashkir", "jw" to "Javanese", "su" to "Sundanese", "yue" to "Cantonese",
+        "ku" to "Kurdish", "ky" to "Kyrgyz", "or" to "Odia",
     ).sortedBy { it.second }
 
     fun name(code: String?): String = when (code) {

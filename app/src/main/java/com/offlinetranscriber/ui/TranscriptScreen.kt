@@ -160,7 +160,7 @@ fun TranscriptScreen(id: Long) {
                         t.modelName?.let { append(" · ").append(it) }
                         append(" · ").append(Languages.name(t.languageDetected ?: t.languageRequested))
                     }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Audio: ${File(t.audioPath).name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (t.audioPath.isNotEmpty()) Text("Audio: ${File(t.audioPath).name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (t.status != "COMPLETED") InfoBanner("Status: ${statusLabel(t.status)}. ${t.error ?: ""}".trim(), Modifier.clickable { app.go("transcribe?job=$id") })
                     if (pending.isNotEmpty() || auto.isNotEmpty()) {
                         SectionCard(null, Modifier.clickable { showSuggestions = true }) {
@@ -460,7 +460,7 @@ class PlayerState {
 private fun rememberPlayer(path: String?): PlayerState {
     val state = remember { PlayerState() }
     DisposableEffect(path) {
-        val p = path?.let { f ->
+        val p = path?.takeIf { it.isNotEmpty() }?.let { f ->
             runCatching { MediaPlayer().apply { setDataSource(f); prepare() } }.getOrNull()
         }
         state.player = p

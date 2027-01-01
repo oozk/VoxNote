@@ -13,8 +13,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.PI
-import kotlin.math.sin
 
 /** Engine stand-in: reports how long the audio was and records the options it got. */
 class FakeEngine(override val capabilities: EngineCapabilities) : SpeechEngine {
@@ -36,7 +34,7 @@ class FakeEngine(override val capabilities: EngineCapabilities) : SpeechEngine {
     }
 }
 
-class SpeakerAndCaptionTest {
+class SpeakerAndVocabularyTest {
     @Test fun assignsSpeakersByOverlapAndRenumbers() {
         val turns = listOf(SpeakerDiarizer.Turn(0, 5000, 3), SpeakerDiarizer.Turn(5000, 9000, 1), SpeakerDiarizer.Turn(9500, 12000, 3))
         val segs = listOf(SpeakerAssignment.Span(0, 4000), SpeakerAssignment.Span(4500, 8000), SpeakerAssignment.Span(9000, 11000),
@@ -68,22 +66,5 @@ class SpeakerAndCaptionTest {
             assertTrue(initialPrompt!!.contains("Glossary: HPLC."))
             assertEquals(1.5f, boostStrength)
         }
-    }
-
-    @Test fun liveCaptionerCommitsUtterancesAndFlushesOnFinish() {
-        val engine = FakeEngine(FakeEngine.caps(true, true, false))
-        val cap = LiveCaptioner({ engine }, EngineOptions(), tickMs = 400)
-        fun speech(sec: Double) = FloatArray((sec * 16000).toInt()) { i -> (sin(2 * PI * 200 * i / 16000) * 0.3 * (0.6 + 0.4 * sin(2 * PI * 4 * i / 16000))).toFloat() }
-        fun quiet(sec: Double) = FloatArray((sec * 16000).toInt()) { (Math.random().toFloat() - 0.5f) * 0.002f }
-        val stream = quiet(1.0) + speech(2.0) + quiet(1.5) + speech(1.0)
-        var t = 0
-        while (t < stream.size) { val n = minOf(1600, stream.size - t); cap.feed(stream.copyOfRange(t, t + n)); t += n; Thread.sleep(2) }
-        cap.finish()
-        val deadline = System.currentTimeMillis() + 5000
-        while (cap.captions.value.lines.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20)
-        val lines = cap.captions.value.lines
-        assertEquals("captions: $lines", 2, lines.size)
-        assertTrue(lines[0], lines[0].startsWith("seconds 2") || lines[0].startsWith("seconds 3"))
-        assertTrue(engine.seen.all { !it.timestamps })
     }
 }

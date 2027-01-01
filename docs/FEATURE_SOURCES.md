@@ -6,10 +6,11 @@ libraries whisper.cpp and transcribe.cpp are vendored with their licences.
 
 | Feature in VoxNote | Inspired by |
 |---|---|
+| Streaming speech engine, language detector, context biasing (vendored, Apache 2.0) | dkaraush/tinyasr (Telegram) |
+| Live screen: large text, follows the speaker, text only | Google Live Transcribe |
 | Three-way voice input (popup, RecognitionService, voice keyboard), keyboard compatibility notes | notune/android_transcribe_app |
 | transcribe.cpp engine (GGUF, Parakeet, Sortformer), browser-only model downloads | notune/android_transcribe_app, cjpais/Handy |
-| Adaptive-noise-floor endpointer, silence trimming, live captions (draft text replaced as it updates, final text queued) | notune/android_transcribe_app |
-| Pausing other audio while recording | notune/android_transcribe_app (AudioFocusPauser) |
+| Adaptive-noise-floor endpointer, silence trimming | notune/android_transcribe_app |
 | Silero VAD to skip silence | cjpais/Handy |
 | Language-gated filler removal and stutter collapse | cjpais/Handy |
 | Exact word replacements | Beingpax/VoiceInk |

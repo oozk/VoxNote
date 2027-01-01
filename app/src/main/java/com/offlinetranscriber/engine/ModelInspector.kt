@@ -8,6 +8,8 @@ import java.nio.ByteOrder
 
 const val ENGINE_WHISPER = "whisper.cpp"
 const val ENGINE_TRANSCRIBE = "transcribe.cpp"
+/** Built in, see the `live` package. */
+const val ENGINE_TINYASR = "TinyASR"
 const val ROLE_ASR = "asr"
 const val ROLE_DIARIZE = "diarize"
 const val ROLE_VAD = "vad"

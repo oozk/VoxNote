@@ -1,13 +1,16 @@
 package com.offlinetranscriber
 
 import android.content.Context
-import com.offlinetranscriber.audio.Recorder
 import com.offlinetranscriber.data.AppDatabase
 import com.offlinetranscriber.data.ModelRepository
 import com.offlinetranscriber.data.SettingsRepository
 import com.offlinetranscriber.data.TranscriptionRepository
 import com.offlinetranscriber.data.VocabularyRepository
 import com.offlinetranscriber.engine.EngineManager
+import com.offlinetranscriber.live.LiveController
+import com.offlinetranscriber.live.TinyAsrRuntime
+import com.offlinetranscriber.live.TinyLang
+import com.offlinetranscriber.live.TinyPackStore
 import com.offlinetranscriber.transcription.TranscriptionRunner
 import com.offlinetranscriber.util.AppStorage
 import kotlinx.coroutines.Dispatchers
@@ -19,35 +22,37 @@ class AppContainer(val context: Context) {
     val db: AppDatabase = AppDatabase.create(context)
     val storage = AppStorage(context)
     val settings = SettingsRepository(db.settings())
-    val engines = EngineManager(context)
+    /** TinyASR: the language packs in the APK plus imported ones, and the models in memory. */
+    val tinyPacks = TinyPackStore(File(context.filesDir, "tinyasr"), { context.assets.list("tinyasr").orEmpty().toList() }, { context.assets.open("tinyasr/$it") })
+    val tiny = TinyAsrRuntime(tinyPacks)
+    val engines = EngineManager(context, tiny) { myLanguages() }
     val vocabulary = VocabularyRepository(db)
     val models = ModelRepository(context, db, storage, engines, settings)
     val transcriptions = TranscriptionRepository(db, storage)
     val runner = TranscriptionRunner(this)
-    val recorder = Recorder()
-    /** Live captions of the current recording or device-audio capture (null = off). */
-    val captioner = kotlinx.coroutines.flow.MutableStateFlow<com.offlinetranscriber.transcription.LiveCaptioner?>(null)
+    val live = LiveController(this)
 
-    /** Creates a captioner that uses the default speech model (loaded on first use). */
-    fun newCaptioner(language: String): com.offlinetranscriber.transcription.LiveCaptioner {
-        var cached: com.offlinetranscriber.engine.SpeechEngine? = null
-        val provider = {
-            cached ?: kotlinx.coroutines.runBlocking {
-                runCatching {
-                    val s = settings.current()
-                    val model = (s.defaultModelId?.let { models.get(it) }) ?: models.all().firstOrNull { it.role == "asr" && it.compatible }
-                    model?.let { engines.acquire(it, s.flashAttention, s.allowLowMemoryLoad, s.effectiveThreads()) }
-                }.getOrNull()
-            }.also { cached = it }
-        }
-        return com.offlinetranscriber.transcription.LiveCaptioner(provider,
-            com.offlinetranscriber.engine.EngineOptions(threads = 4, language = language))
-    }
     private val processStartMs = System.currentTimeMillis()
+
+    /**
+     * The languages to listen for, likeliest first: the user's choice, else the phone's languages plus
+     * English. A short list matters: the fewer the candidates, the fewer the mistakes.
+     */
+    suspend fun myLanguages(): List<String> {
+        val chosen = settings.current().myLanguages.mapNotNull { tinyPacks.resolve(it) }.distinct()
+        if (chosen.isNotEmpty()) return chosen
+        val locales = context.resources.configuration.locales
+        val phone = (0 until locales.size()).mapNotNull { tinyPacks.resolve(locales[it].toLanguageTag()) }
+        return (phone + listOfNotNull(tinyPacks.resolve("en"))).distinct().ifEmpty { tinyPacks.languages().take(1) }
+    }
+
+    /** After a language pack was added or removed. */
+    suspend fun languagesChanged() = models.ensureBuiltIn(tinyPacks.languages().map { TinyLang.base(it) }.distinct())
 
     /** Runs at startup: seed categories, recover interrupted jobs, remove stale temp files. */
     suspend fun startup() {
         vocabulary.ensureBuiltInCategories()
+        languagesChanged()
         transcriptions.markInterrupted(processStartMs)
         withContext(Dispatchers.IO) { storage.cleanupTemp(transcriptions.workFilesToKeep(), processStartMs) }
     }
@@ -55,10 +60,15 @@ class AppContainer(val context: Context) {
     /** "Delete all application data": recordings, transcripts, models, vocabulary and settings. */
     suspend fun deleteAllData() = withContext(Dispatchers.IO) {
         runner.cancelCurrent()
+        live.end()
+        live.clear()
         engines.release()
+        tiny.trim()
+        tinyPacks.deleteAll()
         db.clearAllTables()
         listOf(storage.modelsDir, storage.audioDir, storage.workDir, storage.exportDir, storage.tempDir).forEach { it.deleteRecursively() }
         File(context.cacheDir.absolutePath).listFiles()?.forEach { it.deleteRecursively() }
         vocabulary.ensureBuiltInCategories()
+        languagesChanged()
     }
 }

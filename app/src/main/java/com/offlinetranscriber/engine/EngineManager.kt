@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.offlinetranscriber.data.ModelEntity
+import com.offlinetranscriber.live.TinyAsrEngine
+import com.offlinetranscriber.live.TinyAsrRuntime
 import com.offlinetranscriber.util.DeviceInfo
 import com.offlinetranscriber.util.Format
 import kotlinx.coroutines.Dispatchers
@@ -15,11 +17,16 @@ import java.io.File
 class InsufficientMemoryException(message: String) : Exception(message)
 
 /**
- * Owns the single speech model that may be in memory (whisper.cpp or transcribe.cpp) and,
+ * Owns the single imported speech model that may be in memory (whisper.cpp or transcribe.cpp) and,
  * separately, the optional speaker model. Loading a different speech model always releases
  * the previous one first, so two large speech models are never resident together.
  */
-class EngineManager(private val context: Context) {
+class EngineManager(
+    private val context: Context,
+    private val tiny: TinyAsrRuntime,
+    /** Languages TinyASR may choose from when the language is "auto", likeliest first. */
+    private val tinyCandidates: suspend () -> List<String>,
+) {
     private val mutex = Mutex()
     private var engine: SpeechEngine? = null
     private var loadedKey: String? = null
@@ -35,6 +42,10 @@ class EngineManager(private val context: Context) {
 
     /** Returns a loaded engine for [model], loading it if necessary. */
     suspend fun acquire(model: ModelEntity, flashAttention: Boolean, allowLowMemory: Boolean, threads: Int = 4): SpeechEngine = mutex.withLock {
+        if (model.engine == ENGINE_TINYASR) {
+            releaseLocked()
+            return TinyAsrEngine(tiny, tinyCandidates())   // its models are managed by TinyAsrRuntime
+        }
         val key = "${model.id}:${model.filePath ?: model.contentUri}:$flashAttention"
         engine?.let { if (loadedKey == key) return it }
         releaseLocked()
@@ -62,6 +73,11 @@ class EngineManager(private val context: Context) {
     /** Loads the model to prove the engine can use it, then frees it. Returns a description. */
     suspend fun verify(model: ModelEntity, allowLowMemory: Boolean): String = mutex.withLock {
         releaseLocked()
+        if (model.engine == ENGINE_TINYASR) return withContext(Dispatchers.IO) {
+            val langs = tinyCandidates()
+            tiny.acquire(langs.firstOrNull() ?: throw EngineException("No TinyASR language pack is installed.")).close()
+            "Loaded successfully with ${tiny.version()}: ${tiny.packs.languages().size} languages installed."
+        }
         checkMemory(model, allowLowMemory)
         withContext(Dispatchers.IO) {
             if (model.role == ROLE_DIARIZE) {
@@ -91,6 +107,7 @@ class EngineManager(private val context: Context) {
         if (!busy && mutex.tryLock()) {
             try { releaseLocked() } finally { mutex.unlock() }
         }
+        tiny.trim()
     }
 
     private fun releaseLocked() {

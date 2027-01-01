@@ -2,26 +2,41 @@
 
 ```
 UI (Jetpack Compose, Material 3) · Voice popup · Voice keyboard (IME) · RecognitionService · QS tile · widget
- ├─ Home · Record · Transcribe · My Vocabulary · Models · History · Settings · Transcript editor
+ ├─ Live (start) · Audio files · My Vocabulary · Models · History · Settings · Transcript editor
+ │
+ ├─ LiveController ◄─ 16 kHz audio ─ LiveTranscriptionService (microphone) / DeviceAudioCaptureService (phone audio)
+ │    └─ LiveTranscriber (pure Kotlin) ─ TinyLiveBackend ─ TinyAsrRuntime → libtinyasr_jni.so → TinyASR (Rust)
  │
  ├─ Repositories (Room DB: keywords, categories, models, transcriptions, segments, suggestions, settings)
  │
- ├─ TranscriptionService (foreground service, wake lock, progress notification, cancel)
- │    └─ TranscriptionRunner ── AudioDecoder (MediaExtractor/MediaCodec → 16 kHz mono WAV)
- │          │                 └ ChunkPlanner (cut at pauses)
- │          └─ ChunkedTranscriber (pure Kotlin) ── PromptBuilder · CorrectionEngine
- │                 └─ SpeechEngine ┬ WhisperEngine → libtranscriber_jni.so → whisper.cpp + ggml (copy 1)
- │                                 └ TranscribeCppEngine → libtranscribe_jni.so → transcribe.cpp + ggml (copy 2)
- │                    SpeakerDiarizer (Sortformer, transcribe.cpp) · Silero VAD (whisper.cpp, bundled model)
- │
- └─ RecordingService (foreground "microphone") └─ Recorder (AudioRecord → WAV)
+ └─ TranscriptionService (audio files: foreground service, progress, cancel)
+      └─ TranscriptionRunner ── AudioDecoder · ChunkPlanner
+            └─ ChunkedTranscriber (pure Kotlin) ── PromptBuilder · CorrectionEngine
+                   └─ SpeechEngine ┬ TinyAsrEngine → TinyASR (built in, default)
+                                   ├ WhisperEngine → whisper.cpp (optional)
+                                   └ TranscribeCppEngine → transcribe.cpp (optional)
+                      SpeakerDiarizer (Sortformer, transcribe.cpp) · Silero VAD
 ```
 
 Everything below the UI that does not need Android (engine interface, chunking, vocabulary
 matching, prompt building, export, WAV handling) is plain Kotlin, so JVM tests can exercise it,
 including against the real native library.
 
-## Two inference engines
+## Live text
+* **Nothing is recorded.** Microphone samples go from `AudioRecord` to the recogniser. In memory, only the audio of the
+  current stretch of speech is kept (usually one sentence), so it can be read again in another language.
+* **TinyASR** (module `engine-tinyasr`) writes *partial* words at once, re-reads the open sentence with more context and
+  then *commits* it. Committed text never changes again. The session gets a clock, so a slow phone refreshes the text
+  less often instead of falling behind. If more than 30 s are waiting, the oldest audio is skipped and the screen says so.
+* **Automatic language.** TinyASR recognises one language per session. Its detector (tinylid) listens to the current
+  stretch after 1, 2, 5, 10 and 20 s of speech and at each sentence end, choosing only among *My languages*. When it is
+  sure enough, that stretch is taken back and transcribed again in the other language.
+* **My Vocabulary.** The 64 highest-ranked terms bias TinyASR's search (strength set in Settings), which *can* change
+  what is recognised. Listed spellings, replacements and filler removal are applied to partial and final text.
+* **Saving.** Text is saved to History every 10 s and at stop, unless turned off. Edits made there are kept.
+* A loaded language pack uses about 120 MB. Up to two idle packs stay loaded for quick switching.
+
+## Optional inference engines
 * **whisper.cpp** (module `app`, `libtranscriber_jni.so`) runs Whisper GGML `.bin` files. It supports
   the prompt, the decoder keyword boost, Silero VAD and per-segment confidence.
 * **transcribe.cpp** (module `engine-transcribe`, `libtranscribe_jni.so`) runs GGUF speech models
@@ -49,8 +64,8 @@ including against the real native library.
   `ActivityManager.MemoryInfo`. The model is released on `onTrimMemory` when idle.
 
 ## Long audio, progress and recovery
-1. Audio is decoded once to a 16 kHz mono 16-bit WAV in app storage. App recordings are already
-   in this format, so nothing is converted.
+1. Audio is decoded once to a 16 kHz mono 16-bit WAV in app storage. WAV files already
+   in this format are not converted.
 2. `ChunkPlanner` splits it into parts of about N seconds (default 120 s), moving each cut to the
    quietest 100 ms frame within the 4 s before it.
 3. Each part is read from disk on demand, so memory is bounded by one part. The language detected
@@ -62,8 +77,8 @@ including against the real native library.
 6. Leftover temporary files (`.part` copies, stale decodes, old exports) are removed at startup.
 
 ## Vocabulary assistance: what it really does
-Three separate mechanisms, each with its own setting. The app states plainly that **none of them
-is acoustic-model biasing**: none can make the model hear a word.
+Three separate mechanisms, each with its own setting. This section is about the optional engines;
+TinyASR's term biasing is described under Live text. **None of these is acoustic-model biasing.**
 
 0. Which of the mechanisms below apply depends on the model's engine: whisper.cpp supports 1 and 2;
    transcribe.cpp models use 1 and/or a native vocabulary list where the family supports them (Parakeet
@@ -97,8 +112,7 @@ is acoustic-model biasing**: none can make the model hear a word.
   (`params.vad`). Only detected speech is decoded, and timestamps are mapped back to the original
   audio. It's faster, and it stops Whisper inventing sentences in long pauses.
 * `EnergyEndpointer` (20 ms frames, adaptive noise floor = 10th percentile of the last 2 s, +10 dB
-  speech threshold) ends dictation after a pause, auto-stops recordings (optional) and segments live
-  captions. `speechRange()` trims long leading and trailing silence before dictation is transcribed.
+  speech threshold) ends dictation after a pause. `speechRange()` trims long leading and trailing silence before dictation is transcribed.
 
 ## Voice input for other apps
 `VoiceInputSession` records into memory, ends on a pause, trims silence, transcribes with the default
@@ -106,17 +120,9 @@ model and vocabulary, applies auto-apply corrections, replacements and filler re
 text. Three front ends share it: `RecognizeActivity` (RECOGNIZE_SPEECH popup), `VoiceRecognitionService`
 (SpeechRecognizer) and `VoiceKeyboardService` (IME). Only one session runs at a time.
 
-## Live captions
-`LiveCaptioner` gets 16 kHz frames from the recorder, or from `DeviceAudioCaptureService` (Android
-playback capture through MediaProjection). Speech is cut into segments of 8 s at most, at 0.7 s
-pauses:
-* **Draft text:** while speech is in progress, the current segment is re-transcribed about every
-  1.2 s, but only when the worker is idle. Only the newest draft is processed, so a slow phone never
-  builds a queue.
-* **Final text:** each finished segment is queued in order and never dropped. When several are
-  waiting, they are merged into one run.
-
-Captions are a preview: the saved audio is transcribed normally afterwards.
+## Audio from other apps
+`DeviceAudioCaptureService` uses Android playback capture (MediaProjection) and feeds the same live transcription. It is
+not recorded either. Apps can opt out of capture.
 
 ## Speakers
 After transcription, if *Identify speakers* is on and a Sortformer model is installed, the audio is

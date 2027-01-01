@@ -30,10 +30,35 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
     suspend fun segmentsOf(id: Long) = segments.forTranscription(id)
     suspend fun update(t: TranscriptionEntity) = jobs.update(t.copy(updatedAt = System.currentTimeMillis()))
 
-    suspend fun createFromRecording(file: File, title: String, durationMs: Long): Long {
-        val ready = Wav.readInfo(file)?.isWhisperReady == true
-        return jobs.insert(TranscriptionEntity(title = title, audioPath = file.absolutePath, audioDurationMs = durationMs,
-            pcmPath = if (ready) file.absolutePath else null, status = JobStatus.NOT_STARTED))
+    /**
+     * Saves the text of a live transcription (there is no audio). Called repeatedly during a long one,
+     * so a crash loses a few seconds at most. Returns its id.
+     */
+    suspend fun saveLive(id: Long?, title: String, paragraphs: List<com.offlinetranscriber.live.LiveParagraph>, terms: List<com.offlinetranscriber.vocab.VocabTerm>): Long = db.withTransaction {
+        val old = id?.let { jobs.get(it) }
+        val t = (old ?: TranscriptionEntity(title = title, audioPath = "", modelName = "TinyASR live")).copy(
+            status = JobStatus.COMPLETED, progress = 1f, audioDurationMs = paragraphs.lastOrNull()?.endMs ?: 0,
+            languageDetected = paragraphs.groupingBy { it.language }.eachCount().maxByOrNull { it.value }?.key?.let { com.offlinetranscriber.live.TinyLang.base(it) },
+            vocabularyNote = if (terms.isEmpty()) "No vocabulary used." else "${terms.size} vocabulary terms (TinyASR).",
+            updatedAt = System.currentTimeMillis())
+        val tid = if (old == null) jobs.insert(t) else { jobs.update(t); old.id }
+        // parts that did not change stay as they are, with any edits made to them in the meantime
+        val stored = segments.forTranscription(tid)
+        val same = stored.zip(paragraphs).takeWhile { (s, p) -> s.originalText == p.raw }.size
+        stored.drop(same).forEach { segments.delete(it.id) }
+        val fresh = paragraphs.drop(same)
+        val ids = segments.insertAll(fresh.mapIndexed { i, p ->
+            SegmentEntity(transcriptionId = tid, position = same + i, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text)
+        })
+        if (terms.isNotEmpty() && fresh.isNotEmpty()) {
+            val engine = CorrectionEngine(terms)
+            val s = fresh.flatMapIndexed { i, p -> engine.analyze(i, p.text).first.map { g ->
+                SuggestionEntity(transcriptionId = tid, segmentId = ids[i], startOffset = g.start, endOffset = g.end, original = g.original,
+                    replacement = g.replacement, termId = g.termId, confidence = g.confidence, kind = g.kind.name)
+            } }
+            if (s.isNotEmpty()) suggestions.insertAll(s)
+        }
+        tid
     }
 
     /** Copies shared/imported audio into app storage so the transcript keeps a link to it. */
@@ -106,7 +131,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) {
         val t = jobs.get(id) ?: return@withContext
         jobs.delete(id)
-        File(t.audioPath).delete()
+        if (t.audioPath.isNotEmpty()) File(t.audioPath).delete()
         t.pcmPath?.let { p -> if (p != t.audioPath) File(p).delete() }
     }
 

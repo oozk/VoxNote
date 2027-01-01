@@ -1,0 +1,2 @@
+-keep class com.offlinetranscriber.engine.tiny.TinyAsrNative { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }

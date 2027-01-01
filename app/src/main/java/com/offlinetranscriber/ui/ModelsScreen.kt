@@ -43,7 +43,11 @@ import com.offlinetranscriber.data.ModelEntity
 import com.offlinetranscriber.engine.ModelCatalogue
 import com.offlinetranscriber.util.DeviceInfo
 import com.offlinetranscriber.util.Format
+import com.offlinetranscriber.live.TinyLang
+import com.offlinetranscriber.live.TinyPackCatalogue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -72,6 +76,27 @@ class ModelsViewModel(val c: AppContainer) : ViewModel() {
         }.onFailure { message.value = ModelMessage(it.message ?: "Import failed", true) }
         task.value = null
     }
+
+    val packs = MutableStateFlow(c.tinyPacks.installed())
+
+    fun importPack(uri: Uri) = viewModelScope.launch {
+        task.value = ModelTask("Adding language pack…")
+        runCatching {
+            withContext(Dispatchers.IO) {
+                c.tinyPacks.import(c.storage.displayName(uri) ?: "pack", requireNotNull(c.context.contentResolver.openInputStream(uri)) { "Cannot open file" })
+            }
+        }.onSuccess { p -> message.value = ModelMessage("Added: ${p.languages.joinToString { TinyLang.label(it) }}. Choose it with the language button on the Live screen.", false) }
+            .onFailure { message.value = ModelMessage(it.message ?: "Import failed", true) }
+        packsChanged()
+        task.value = null
+    }
+
+    fun removePack(name: String) = viewModelScope.launch {
+        withContext(Dispatchers.IO) { c.tinyPacks.remove(name) }
+        packsChanged()
+    }
+
+    private suspend fun packsChanged() { packs.value = c.tinyPacks.installed(); c.languagesChanged() }
 
     fun cancelImport() = cancel.set(true)
 
@@ -108,7 +133,7 @@ fun ModelsScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar("Models")
+        AppTopBar("Models & languages")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             task?.let { t ->
                 SectionCard(t.label) {
@@ -126,7 +151,10 @@ fun ModelsScreen() {
                 Text("Engine: ${c.engines.systemInfo()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            BigButton("Import a model file", Icons.Filled.FileOpen, { importPicker.launch(arrayOf("*/*")) }, enabled = task == null)
+            LanguagePacks(vm, task == null, ::openBrowser)
+
+            Text("Other engines (audio files and dictation only)", style = MaterialTheme.typography.titleMedium)
+            BigButton("Import a model file", Icons.Filled.FileOpen, { importPicker.launch(arrayOf("*/*")) }, enabled = task == null, secondary = true)
             BigButton("Use a model file without copying", Icons.Filled.Link, { registerPicker.launch(arrayOf("*/*")) }, enabled = task == null, secondary = true)
             Text("Import copies the file into the app (safest). \"Without copying\" saves storage but the file must stay where it is.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -143,7 +171,7 @@ fun ModelsScreen() {
                     }
                     Text("Engine: ${m.engine}" + if (m.languages.isNotBlank()) " · languages: ${m.languages.split(',').let { l -> if (l.size > 6) "${l.size}" else l.joinToString(", ") }}" else "",
                         style = MaterialTheme.typography.bodySmall)
-                    Text("${Format.bytes(m.sizeBytes)} · ${m.format}" + listOfNotNull(m.sizeClass, m.quantization,
+                    if (m.sizeBytes > 0) Text("${Format.bytes(m.sizeBytes)} · ${m.format}" + listOfNotNull(m.sizeClass, m.quantization,
                         m.multilingual?.let { if (it) "multilingual" else "English-only" }).joinToString(" · ", prefix = " · "),
                         style = MaterialTheme.typography.bodySmall)
                     when {
@@ -158,7 +186,7 @@ fun ModelsScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (!isDefault && m.compatible && m.role == "asr") TextButton(onClick = { scope.launch { c.models.setDefault(m.id) } }) { Text("Make default") }
                         TextButton(enabled = task == null, onClick = { vm.verify(m) }) { Text("Verify") }
-                        TextButton(onClick = { removing = m }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        if (m.engine != com.offlinetranscriber.engine.ENGINE_TINYASR) TextButton(onClick = { removing = m }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -179,7 +207,7 @@ fun ModelsScreen() {
                 }
             }
             BigButton("Open the whisper.cpp model list", Icons.Filled.OpenInBrowser, { openBrowser(ModelCatalogue.REPOSITORY_URL) }, secondary = true)
-            Text("Two engines are built in: whisper.cpp for Whisper GGML files (ggml-*.bin) and transcribe.cpp for GGUF speech models " +
+            Text("Besides TinyASR, two engines are built in: whisper.cpp for Whisper GGML files (ggml-*.bin) and transcribe.cpp for GGUF speech models " +
                 "(Parakeet, Whisper GGUF, Moonshine, Canary, SenseVoice, …) and the Sortformer speaker model. Compatibility is read from the " +
                 "file itself and confirmed by loading it; language models (LLMs), safetensors and PyTorch files are rejected with an explanation.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -204,5 +232,32 @@ fun ModelsScreen() {
         ConfirmDialog("Remove ${m.displayName}?", if (m.filePath != null) "The model file (${Format.bytes(m.sizeBytes)}) will be deleted from this device."
             else "The model will be unregistered. Your original file is not deleted.", "Remove",
             onConfirm = { scope.launch { c.models.remove(m) } }, onDismiss = { removing = null }, destructive = true)
+    }
+}
+
+/** TinyASR languages: what is installed, and how to add more without giving the app internet access. */
+@Composable
+private fun LanguagePacks(vm: ModelsViewModel, enabled: Boolean, openBrowser: (String) -> Unit) {
+    val packs by vm.packs.collectAsStateWithLifecycle()
+    var more by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importPack(it) } }
+    SectionCard("TinyASR languages") {
+        packs.forEach { p ->
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(p.languages.joinToString { TinyLang.label(it) }, Modifier.weight(1f))
+                if (!p.bundled) TextButton(enabled = enabled, onClick = { vm.removePack(p.name) }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+        BigButton("Add a downloaded language", Icons.Filled.FileOpen, { picker.launch(arrayOf("*/*")) }, enabled = enabled, secondary = true)
+        TextButton(onClick = { more = !more }) { Text(if (more) "Hide other languages" else "Get more languages…") }
+        if (more) {
+            Text("Download a file in your browser (30 to 40 MB), then tap \"Add a downloaded language\".", style = MaterialTheme.typography.bodySmall)
+            TinyPackCatalogue.all.filter { p -> packs.none { it.name == p.name } }.forEach { p ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(p.languages.joinToString { TinyLang.label(it) }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { openBrowser(p.downloadUrl) }) { Text("${p.downloadMb} MB") }
+                }
+            }
+        }
     }
 }

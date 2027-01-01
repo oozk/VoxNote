@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.22)
+project(voxnote_tinyasr_native CXX)
+
+# TinyASR (vendored Rust library, built by cargo) + JNI bridge -> libtinyasr_jni.so
+# Used both by the Android build and by a host build for JVM integration tests.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(RUST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../rust)
+set(CARGO_OUT ${CMAKE_BINARY_DIR}/cargo)
+
+find_program(CARGO cargo HINTS $ENV{CARGO_HOME}/bin $ENV{HOME}/.cargo/bin NO_CMAKE_FIND_ROOT_PATH)
+if (NOT CARGO)
+    message(FATAL_ERROR "TinyASR is written in Rust: install it from https://rustup.rs (see docs/BUILDING.md)")
+endif()
+
+set(CARGO_ARGS build --release --locked --features c-api --manifest-path ${RUST_DIR}/Cargo.toml --target-dir ${CARGO_OUT})
+set(TINYASR_LIB ${CARGO_OUT}/release/libtinyasr.a)
+if (ANDROID)
+    if (ANDROID_ABI STREQUAL "arm64-v8a")
+        set(RUST_TARGET aarch64-linux-android)
+    elseif (ANDROID_ABI STREQUAL "x86_64")
+        set(RUST_TARGET x86_64-linux-android)
+    else()
+        message(FATAL_ERROR "No Rust target set for ABI ${ANDROID_ABI}")
+    endif()
+    list(APPEND CARGO_ARGS --target ${RUST_TARGET})
+    set(TINYASR_LIB ${CARGO_OUT}/${RUST_TARGET}/release/libtinyasr.a)
+endif()
+
+file(GLOB_RECURSE RUST_SOURCES ${RUST_DIR}/src/*.rs)
+add_custom_command(OUTPUT ${TINYASR_LIB} COMMAND ${CARGO} ${CARGO_ARGS}
+    DEPENDS ${RUST_SOURCES} ${RUST_DIR}/Cargo.toml ${RUST_DIR}/Cargo.lock COMMENT "Building TinyASR (Rust)" VERBATIM)
+add_custom_target(tinyasr_rust DEPENDS ${TINYASR_LIB})
+
+add_library(tinyasr_jni SHARED tiny_jni.cpp)
+add_dependencies(tinyasr_jni tinyasr_rust)
+target_include_directories(tinyasr_jni PRIVATE ${RUST_DIR}/include)
+target_link_libraries(tinyasr_jni PRIVATE ${TINYASR_LIB})
+set_target_properties(tinyasr_jni PROPERTIES CXX_VISIBILITY_PRESET hidden)
+target_link_options(tinyasr_jni PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections)
+
+if (ANDROID)
+    target_link_libraries(tinyasr_jni PRIVATE log dl m)
+    target_link_options(tinyasr_jni PRIVATE "-Wl,-z,max-page-size=16384")
+else()
+    find_package(JNI REQUIRED)
+    find_package(Threads REQUIRED)
+    target_include_directories(tinyasr_jni PRIVATE ${JNI_INCLUDE_DIRS})
+    target_link_libraries(tinyasr_jni PRIVATE Threads::Threads dl m)
+endif()

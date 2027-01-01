@@ -29,6 +29,9 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     val busy = MutableStateFlow<BusyState?>(null)
     val messages = Channel<String>(Channel.BUFFERED)
 
+    /** Set by the Quick Settings tile and the widget; the live screen starts listening and clears it. */
+    val startListening = MutableStateFlow(false)
+
     fun navigate(route: String) { _routes.trySend(route) }
 
     fun importSharedAudio(uri: Uri) = importAudio(uri)

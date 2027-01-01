@@ -120,7 +120,7 @@
             android:foregroundServiceType="mediaProjection" />
 
         <service
-            android:name=".audio.RecordingService"
+            android:name=".live.LiveTranscriptionService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 

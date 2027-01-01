@@ -168,6 +168,9 @@ interface SegmentDao {
     @Insert
     suspend fun insertAll(list: List<SegmentEntity>): List<Long>
 
+    @Query("DELETE FROM segments WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Update
     suspend fun update(s: SegmentEntity)
 

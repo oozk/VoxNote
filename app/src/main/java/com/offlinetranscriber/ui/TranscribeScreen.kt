@@ -59,7 +59,7 @@ fun TranscribeScreen(jobId: Long?) {
     val selectedId = jobId ?: run?.jobId
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar("Transcribe", showBack = jobId != null)
+        AppTopBar("Audio files", showBack = jobId != null)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (selectedId != null) {
                 JobPanel(selectedId, run)
@@ -177,11 +177,12 @@ private fun JobPanel(id: Long, run: RunState?) {
                 }
             }
             SectionCard("Settings for this transcription") {
-                Chooser("Model", usable, model, { "${it.displayName} (${Format.bytes(it.sizeBytes)}) · ${it.engine}" }, { modelId = it.id })
+                Chooser("Model", usable, model, { if (it.sizeBytes == 0L) "${it.displayName} (built in)" else "${it.displayName} (${Format.bytes(it.sizeBytes)}) · ${it.engine}" }, { modelId = it.id })
                 if (model?.multilingual == false) {
                     Text("This model understands English only.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    val langs = listOf("auto" to "Automatic detection") + com.offlinetranscriber.util.Languages.ALL
+                    val langs = listOf("auto" to "Automatic detection") + com.offlinetranscriber.util.Languages.ALL.filter { l ->
+                        model?.engine != com.offlinetranscriber.engine.ENGINE_TINYASR || l.first in model.languages.split(',') }
                     Chooser("Language", langs, langs.firstOrNull { it.first == language }, { it.second }, { language = it.first })
                 }
                 Text("Vocabulary to use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

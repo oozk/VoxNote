@@ -7,14 +7,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Spellcheck
-import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,21 +58,20 @@ import kotlinx.coroutines.launch
 data class Dest(val route: String, val label: String, val icon: ImageVector)
 
 val MainDestinations = listOf(
-    Dest("home", "Home", Icons.Filled.Home),
-    Dest("record", "Record", Icons.Filled.Mic),
-    Dest("transcribe", "Transcribe", Icons.Filled.Subtitles),
+    Dest("live", "Live", Icons.Filled.Mic),
+    Dest("transcribe", "Audio files", Icons.Filled.AudioFile),
     Dest("vocabulary", "My Vocabulary", Icons.Filled.Spellcheck),
     Dest("models", "Models", Icons.Filled.Memory),
     Dest("history", "History", Icons.Filled.History),
     Dest("settings", "Settings", Icons.Filled.Settings),
 )
-private val BottomBar = listOf("home", "record", "transcribe", "vocabulary", "history")
+private val BottomBar = listOf("live", "vocabulary", "history", "transcribe")
 
 /** Gives every screen access to navigation, snackbars and the app ViewModel. */
 class AppScope(val nav: NavHostController, val snackbar: SnackbarHostState, val appVm: AppViewModel, val openDrawer: () -> Unit) {
     fun go(route: String) = nav.navigate(route) { launchSingleTop = true }
     fun goTop(route: String) = nav.navigate(route) {
-        popUpTo("home") { saveState = true }
+        popUpTo(nav.graph.startDestinationId) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
@@ -125,17 +123,13 @@ fun AppRoot(appVm: AppViewModel) {
                                 selected = currentRoute == d.route,
                                 onClick = { appScope.goTop(d.route) },
                                 icon = { Icon(d.icon, null) },
-                                label = { Text(if (d.route == "vocabulary") "Vocabulary" else d.label, maxLines = 1) },
+                                label = { Text(when (d.route) { "vocabulary" -> "Vocabulary"; "transcribe" -> "Files"; else -> d.label }, maxLines = 1) },
                             )
                         }
                     }
                 },
             ) { padding ->
-                NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-                    composable("home") { HomeScreen() }
-                    composable("record?autostart={autostart}", arguments = listOf(navArgument("autostart") { type = NavType.BoolType; defaultValue = false })) {
-                        RecordScreen(autoStart = it.arguments?.getBoolean("autostart") == true)
-                    }
+                NavHost(nav, startDestination = "live", modifier = Modifier.padding(padding)) {
                     composable("live") { LiveScreen() }
                     composable("transcribe?job={job}", arguments = listOf(navArgument("job") { type = NavType.LongType; defaultValue = -1L })) {
                         TranscribeScreen(it.arguments?.getLong("job")?.takeIf { id -> id > 0 })

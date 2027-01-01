@@ -23,8 +23,8 @@ android {
         applicationId = "com.offlinetranscriber"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -81,6 +81,7 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources { noCompress += "gzip" }   // language packs are compressed already
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = false
@@ -104,7 +105,7 @@ tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) })
     // a JNI library can be loaded by only one classloader per JVM (Robolectric uses its own)
     forkEvery = 1
-    listOf("native.lib.path", "test.model.path", "test.audio.path", "tc.lib.path", "tc.model.path", "tc.diarize.path", "vad.model.path").forEach { key ->
+    listOf("native.lib.path", "test.model.path", "test.audio.path", "tc.lib.path", "tc.model.path", "tc.diarize.path", "vad.model.path", "tiny.lib.path", "tiny.models.path").forEach { key ->
         (project.findProperty(key) as String?)?.let { systemProperty(key, it) }
     }
     testLogging {
@@ -115,6 +116,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation(project(":engine-tinyasr"))
     implementation(project(":engine-transcribe"))
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -137,6 +139,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // the real one; android.jar only has stubs
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.robolectric:robolectric:4.9.2")
     testImplementation("androidx.test:core-ktx:1.6.1")

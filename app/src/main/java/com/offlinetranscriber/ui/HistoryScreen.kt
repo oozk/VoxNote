@@ -54,7 +54,7 @@ fun HistoryScreen() {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, leadingIcon = { Icon(Icons.Filled.Search, null) },
                     placeholder = { Text("Search titles and text") })
             }
-            if (history.isEmpty()) item { InfoBanner("No transcriptions yet. Record something or pick an audio file to get started.") }
+            if (history.isEmpty()) item { InfoBanner("Nothing here yet. The text of live transcriptions and audio files is kept here.") }
             items(shown, key = { it.id }) { t ->
                 SectionCard(null, Modifier.clickable {
                     app.go(if (t.status == JobStatus.COMPLETED || previewMap[t.id].orEmpty().isNotBlank()) "transcript/${t.id}" else "transcribe?job=${t.id}")
@@ -77,7 +77,19 @@ fun HistoryScreen() {
         }
     }
     deleting?.let { t ->
-        ConfirmDialog("Delete \"${t.title}\"?", "The transcript and its audio file will be deleted from this device.", "Delete",
+        ConfirmDialog("Delete \"${t.title}\"?", "This text (and its audio file, if it has one) will be deleted from this device.", "Delete",
             onConfirm = { scope.launch { c.transcriptions.delete(t.id) } }, onDismiss = { deleting = null }, destructive = true)
     }
+}
+
+fun statusLabel(status: String): String = when (status) {
+    "COMPLETED" -> "Done"
+    "RUNNING" -> "Transcribing"
+    "PREPARING" -> "Preparing"
+    "QUEUED" -> "Waiting"
+    "INTERRUPTED" -> "Interrupted"
+    "FAILED" -> "Failed"
+    "CANCELLED" -> "Cancelled"
+    "NOT_STARTED" -> "Not transcribed yet"
+    else -> status
 }

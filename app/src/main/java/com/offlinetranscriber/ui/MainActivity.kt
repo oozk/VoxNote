@@ -13,6 +13,8 @@ import com.offlinetranscriber.ui.theme.OfflineTranscriberTheme
 class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_ROUTE = "route"
+        /** Start live transcription at once. */
+        const val EXTRA_LISTEN = "listen"
     }
 
     private val appVm: AppViewModel by viewModels { vmFactory { AppViewModel(it) } }
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         intent.getStringExtra(EXTRA_ROUTE)?.let { appVm.navigate(it) }
+        if (intent.getBooleanExtra(EXTRA_LISTEN, false)) appVm.startListening.value = true
         val uri: Uri? = when (intent.action) {
             Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 else @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
