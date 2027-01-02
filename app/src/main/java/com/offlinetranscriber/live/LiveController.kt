@@ -85,6 +85,9 @@ class LiveController(private val c: AppContainer) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val text: StateFlow<LiveText> = current.flatMapLatest { it?.text ?: flowOf(LiveText()) }.stateIn(scope, SharingStarted.Eagerly, LiveText())
 
+    /** Sound that waits for the recogniser. */
+    internal val waitingMs: Long get() = current.value?.waitingMs ?: 0
+
     // the conversation on screen; continues after a stop until "New"
     private var savedId: Long? = null
     private var title = ""

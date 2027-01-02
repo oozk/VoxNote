@@ -132,7 +132,7 @@ class SecondLook {
     /** Leaves out what is no voice of its own: a little speech that is like somebody who spoke more. */
     private fun pick(all: List<Sum>): List<Sum> {
         val out = ArrayList<Sum>()
-        for (s in all.sortedByDescending { it.weight }) if (out.isEmpty() || s.weight >= ENOUGH || s.weight >= LITTLE && out.all { dot(it.centre, s.centre) < UNLIKE }) out.add(s)
+        for (s in all.sortedByDescending { it.weight }) if (out.isEmpty() || s.weight >= ENOUGH || s.weight >= LITTLE && out.all { dot(it.centre, s.centre) < UNLIKE + MORE * (s.weight - LITTLE) / (ENOUGH - LITTLE) }) out.add(s)
         return out
     }
 
@@ -206,6 +206,8 @@ class SecondLook {
         const val ENOUGH = 20f
         const val LITTLE = 5f
         const val UNLIKE = 0.45f
+        /** The more somebody said, the more they may sound like another. */
+        const val MORE = 0.15f
         const val MOST = 1200
     }
 }

@@ -33,6 +33,7 @@ jobs:
           mkdir out
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" mac/build/compose/binaries/main/dmg/*.dmg
           ditto "$RUNNER_TEMP/dmg/VoxNote.app" "$RUNNER_TEMP/VoxNote.app"
+          du -sh mac/build/compose/binaries/main/dmg/*.dmg "$RUNNER_TEMP/VoxNote.app"; du -sm "$RUNNER_TEMP"/VoxNote.app/Contents/* "$RUNNER_TEMP"/VoxNote.app/Contents/app/*.jar | sort -rn | head -25
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/VoxNote.app"
           codesign -dv "$RUNNER_TEMP/VoxNote.app"
           plutil -p "$RUNNER_TEMP/VoxNote.app/Contents/Info.plist"
@@ -50,14 +51,15 @@ jobs:
           ls -la ~/Library/Application\ Support/VoxNote
           sqlite3 ~/Library/Application\ Support/VoxNote/voxnote.db "select title, length(fullText) from transcriptions" || true
       - name: Put the app in a draft release, which only the owner of the repository sees
-        if: success() && github.ref == 'refs/heads/macos-app'
+        if: success() && github.ref == 'refs/heads/voice-register'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: mac-2.4   # one for each version, so that a download that is going on does not break
         run: |
           cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-${{ matrix.chip }}.dmg"
           cp out/live.png "out/screenshot-${{ matrix.chip }}.png"
-          gh release view mac-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create mac-test --repo "$GITHUB_REPOSITORY" --draft --title "VoxNote for Mac, test build" --notes "Built by GitHub Actions. Not published." --target "$GITHUB_SHA"
-          gh release upload mac-test --repo "$GITHUB_REPOSITORY" --clobber "out/VoxNote-${{ matrix.chip }}.dmg" "out/screenshot-${{ matrix.chip }}.png"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "VoxNote for Mac, test build" --notes "Built by GitHub Actions. Not published." --target "$GITHUB_SHA"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "out/VoxNote-${{ matrix.chip }}.dmg" "out/screenshot-${{ matrix.chip }}.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

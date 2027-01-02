@@ -115,6 +115,7 @@ class SpeakerTracker(
         class Listen(val n: Long, val pcm: FloatArray, val round: Int) : Job
         class Split(val at: Long, val pcm: FloatArray, val round: Int) : Job
         data object Skip : Job
+        data object Look : Job
         data object End : Job
     }
 
@@ -136,6 +137,8 @@ class SpeakerTracker(
                 val rest = ending && from + SIZE > end && nextChunk + Chunk.STEP / 2 < end && covered(nextChunk, Chunk.SIZE) >= SOME / 2
                 if (whole || rest) return Job.Split(nextChunk, piece(nextChunk, Chunk.SIZE), round).also { nextChunk += Chunk.STEP }
             }
+            // also when it has fallen silent
+            if (unseen > 0 && end - Chunk.SIZE >= lookAt) return Job.Look
             if (ending && from + SIZE > end) return Job.End
             lock.wait()
         }
@@ -172,12 +175,14 @@ class SpeakerTracker(
                         Chunk.of(j.at, j.pcm, split ?: splitter!!().also { split = it }, net ?: encoder().also { net = it })
                     } catch (e: InterruptedException) { throw e } catch (_: Throwable) { splitterFailed = true; null }   // goes on without
                     if (c != null) { second.add(c); unseen++ }
-                    if (unseen > 0 && j.at >= lookAt) {
-                        val t = System.nanoTime()
-                        look(j.round)
-                        // at most a fiftieth of the time, and less often when there is much to compare
-                        lookAt = j.at + maxOf(16_000L * 10, (System.nanoTime() - t) / 1_000_000 * 16 * 50)
-                    }
+                }
+                Job.Look -> {
+                    val at = synchronized(lock) { end - Chunk.SIZE }
+                    val t = System.nanoTime()
+                    look(seen)
+                    // at most a fiftieth of the time, and less often when there is much to compare
+                    lookAt = at + maxOf(16_000L * 10, (System.nanoTime() - t) / 1_000_000 * 16 * 50)
+                    onChange()
                 }
             }
         } catch (_: InterruptedException) {

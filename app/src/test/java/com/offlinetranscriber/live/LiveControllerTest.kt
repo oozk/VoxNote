@@ -98,19 +98,19 @@ class LiveControllerTest {
         assertFalse(live.text.value.isEmpty)
     }
 
-    private fun play(x: FloatArray, seconds: Int, pause: Long = 8) {
+    private fun play(x: FloatArray, seconds: Int) {
         waitFor("ready") { live.text.value.ready }
-        for (i in 0 until minOf(x.size, seconds * 16_000) step 1600) { live.feed(x.copyOfRange(i, minOf(i + 1600, x.size))); Thread.sleep(pause) }
-        repeat(25) { live.feed(FloatArray(1600)); Thread.sleep(pause) }
+        for (i in 0 until minOf(x.size, seconds * 16_000) step 1600) { while (live.waitingMs > 1000) Thread.sleep(5); live.feed(x.copyOfRange(i, minOf(i + 1600, x.size))); Thread.sleep(8) }
+        repeat(25) { live.feed(FloatArray(1600)); Thread.sleep(8) }
     }
 
     @Test fun somebodyWithoutANameIsRecognisedAndNamedLater() {
-        // softly recorded, and short: played louder and more than once, and not too fast for the recogniser
+        // softly recorded, and short: played louder and more than once
         val other = wav("fleurs_nl.wav").let { w -> FloatArray(w.size) { w[it] * 30 } }
         runBlocking { c.settings.update { it.copy(myLanguages = listOf("nl")) }; assertTrue(live.begin(LiveSource.MICROPHONE)) }
-        play(other, 30, 25)
-        play(other, 30, 25)
-        play(other, 30, 25)
+        play(other, 30)
+        play(other, 30)
+        play(other, 30)
         waitFor("a voice") { live.text.value.paragraphs.any { it.speaker == 1 } }
         runBlocking { live.end() }
         val kept = runBlocking { c.voices.list() }.single()
@@ -119,7 +119,7 @@ class LiveControllerTest {
         assertTrue("its own conversation shows a number", live.text.value.names.isEmpty())
 
         runBlocking { live.clear(); assertTrue(live.begin(LiveSource.MICROPHONE)) }
-        play(other, 30, 25)
+        play(other, 30)
         waitFor("the voice is recognised") { live.text.value.names == mapOf(1 to kept.name) }
         runBlocking { live.end() }
         assertEquals(kept.name, runBlocking { history() }.maxByOrNull { it.id }!!.speakerName(1))
@@ -134,7 +134,7 @@ class LiveControllerTest {
         assertTrue(live.text.value.names.isEmpty())
         assertEquals(1, runBlocking { c.voices.list() }.single().not.size)
         runBlocking { c.settings.update { it.copy(keepVoices = false) }; live.clear(); assertTrue(live.begin(LiveSource.MICROPHONE)) }
-        play(other, 30, 25)
+        play(other, 30)
         runBlocking { live.end() }
         assertTrue("not called Els again", live.text.value.names.isEmpty())
         assertEquals("and not kept, because that is switched off", 1, runBlocking { c.voices.list() }.size)
@@ -162,6 +162,7 @@ class LiveControllerTest {
         runBlocking { live.clear(); assertTrue(live.begin(LiveSource.MICROPHONE)) }
         play(other, 30)
         play(jfk, 11)
+        play(FloatArray(16_000 * 6), 6)   // the microphone goes on
         waitFor("Jack is recognised") { live.text.value.names.values.toList() == listOf("Jack") }
         runBlocking { live.end() }
         println("SECOND: ${live.text.value.plain()}")
