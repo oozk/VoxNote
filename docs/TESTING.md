@@ -117,8 +117,8 @@ the time on one core of a computer. Almost all of this is English. The model was
 After the first minute of a meeting 92.5 instead of 86.1 % is right. **Talking at once** is found in about half of the time it happens (46 to 58 %);
 when it is marked, that is right 87 to 88 % of the time. Short interjections are not marked.
 
-**The register**, over 12 meetings one after the other, with 21 people: 26 of 28 returning people recognised, nobody by a wrong name, none of 17 new
-people taken for somebody else, and 21 entries in the end. The best likeness of a new person was 0.50. Same room and microphone, mostly English:
+**The register**, over 12 meetings one after the other, with 21 people: 26 of 31 returning people recognised for sure, nobody by a wrong name
+(one wrong name with a question mark), none of 18 new people taken for somebody else, and 21 entries in the end. The best likeness of a new person was 0.50. Same room and microphone, mostly English:
 expect less elsewhere.
 
 Saved voices: nine pairs of the same person in two meetings had a likeness of 0.64 or more after 4 prints; different people in one
