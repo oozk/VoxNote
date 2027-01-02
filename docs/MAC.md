@@ -1,6 +1,14 @@
 # VoxNote for macOS
 
-Runs on macOS 12 (Monterey) and newer, on Intel Macs and Macs with an Apple chip. Each chip has its own file.
+There are three files. Apple menu › About This Mac shows the macOS version and the chip.
+
+| Your Mac | File |
+| --- | --- |
+| macOS 27, which only Macs with an Apple chip (M1 or later) have | `macOS-27-AppleChip` |
+| macOS 12 (Monterey) to 26 with an Apple chip | `macOS-12-Monterey-AppleChip` |
+| macOS 12 (Monterey) to 26 with an Intel chip | `macOS-12-Monterey-Intel` |
+
+Both versions have the same functions. The one for macOS 27 has a newer ONNX Runtime, the one of the Android app. The Monterey file for Apple chips also runs on macOS 27.
 It does what the Android app does, with the same code for recognition, My Vocabulary, speakers, History and export.
 
 ## Install
@@ -9,7 +17,7 @@ It does what the Android app does, with the same code for recognition, My Vocabu
 2. The first time, right-click VoxNote, choose Open, and Open again. The app has no Apple developer signature, so a normal double-click is refused.
    On macOS 15 and newer: double-click, then System Settings › Privacy & Security › Open Anyway.
 3. Allow the microphone. After an update macOS can ask again; if VoxNote then hears nothing, remove it from the list under
-   System Preferences › Security & Privacy › Microphone and open it again.
+   System Preferences › Security & Privacy › Microphone (macOS 13 and newer: System Settings › Privacy & Security › Microphone) and open it again.
 
 Texts and settings are in `~/Library/Application Support/VoxNote`. My Vocabulary moves between phone and Mac with Export and Import.
 
@@ -37,10 +45,10 @@ Keys: ⌘L start and stop, ⇧⌘H hold, ⌘N new conversation, ⇧⌘C copy all
 - `sharedCode` copies the Android app's Kotlin files and changes the texts that speak of a phone. The build stops when such a text is gone.
 - `src/main/kotlin/platform` has the few Android calls those files make, done the Mac way. `src/main/kotlin/voxnote` replaces what is only for Android.
 - `native/` has the microphone permission, the share menu and staying awake.
-- ONNX Runtime stays at 1.19.2: the version in the Android app needs macOS 13.4. `checkMinimum` reads from every library which macOS it needs.
+- `-Pnewest` makes the version for macOS 27. Without it ONNX Runtime is 1.19.2: the version in the Android app needs macOS 13.4. `checkMinimum` reads from every library which macOS it needs.
 - Both apps use `sounds/yamnet.onnx`, Google's `yamnet.tflite` converted with tf2onnx 1.16.1 (`--opset 17`). On 27 test windows the top label was the same 26 times and no score differed by more than 0.17; most of that is rounding in the compressed model.
 - Of the icon library only the icons in use are packed (`slimIcons`), and language packs are read where they are in the app, not unpacked.
-- `.github/workflows/mac.yml` builds and tests on GitHub's Macs, one of each chip. They run macOS 15, as GitHub has no macOS 12 any more.
+- `.github/workflows/mac.yml` builds and tests on GitHub's Macs, the Monterey version on macOS 15 with each chip (GitHub has no macOS 12 any more), and the newest version on macOS 27. The Monterey version is tried on macOS 27 too.
 
 `VoxNote.app/Contents/MacOS/VoxNote --self-test speech.wav` plays a file into live transcription and prints the text. `--play speech.wav` opens the app with
 that file (16 kHz mono WAV) in place of the microphone.

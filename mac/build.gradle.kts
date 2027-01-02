@@ -18,6 +18,9 @@ plugins {
 val appVersion = Regex("""versionName = "([\d.]+)"""").find(file("../app/build.gradle.kts").readText())!!.groupValues[1]
 val androidJava = file("../app/src/main/java/com/offlinetranscriber")
 val isMac = System.getProperty("os.name").startsWith("Mac")
+/** `-Pnewest`: the version for the newest macOS, which runs on Apple chips only. Without it: for macOS 12 and everything after it. */
+val newest = providers.gradleProperty("newest").isPresent
+val minimumMacOs = if (newest) "27.0" else "12.0"
 val isArm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
 
 // ---- code shared with the Android app ----
@@ -35,7 +38,7 @@ val shared = listOf("vocab/**", "export/**", "util/Format.kt", "util/Languages.k
 
 /** What the screens say on a phone, and what they say on a Mac. The build fails when a text is no longer there. */
 val wording = listOf(
-    "Allow it in Android Settings › Apps › VoxNote › Permissions." to "Allow it in System Preferences › Security & Privacy › Privacy › Microphone, then open VoxNote again.",
+    "Allow it in Android Settings › Apps › VoxNote › Permissions." to "Allow it in \${com.offlinetranscriber.util.MacNative.microphoneSettings}, then open VoxNote again.",
     "nothing leaves this phone" to "nothing leaves this Mac",
     "because this phone could not keep up" to "because this Mac could not keep up",
     "seconds missing: this phone could not keep up" to "seconds missing: this Mac could not keep up",
@@ -50,8 +53,9 @@ val wording = listOf(
     "tap Resume to continue" to "click Resume to continue",
     "Hold a text to select several" to "Click and hold a text to select several",
     "names to vibrate for" to "names to warn for",
+    "const val MIC_MUTED" to "val MIC_MUTED",   // the next text depends on the macOS version
     "Check that it is not blocked in Android's quick settings or switched off on the headset." to
-        "Check System Preferences › Security & Privacy › Privacy › Microphone, and the input level under Sound › Input.",
+        "Check \${com.offlinetranscriber.util.MacNative.microphoneSettings}, and the input level under Sound › Input.",
     "A call or another app is using the microphone, so VoxNote hears nothing. It goes on by itself when the microphone is free." to
         "The microphone was disconnected or stopped, so VoxNote hears nothing. It goes on by itself when a microphone is there.",
     "the microphone was used by another app or switched off" to "the microphone was disconnected or switched off",
@@ -140,6 +144,8 @@ val nativeLibrary = tasks.register<Exec>("nativeLibrary") {
     inputs.files(fileTree("../engine-tinyasr/src/main") { exclude("rust/target/**") }, fileTree("native"))
     outputs.dir(out)
     commandLine("bash", file("native/build.sh").path, out.get().asFile.path)
+    environment("MACOSX_DEPLOYMENT_TARGET", minimumMacOs)
+    inputs.property("minimum", minimumMacOs)
     environment("JAVA_HOME", System.getProperty("java.home"))
 }
 /** Everything that goes next to the program: in the app it is Contents/app/resources. */
@@ -189,7 +195,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.2")
     implementation("org.json:json:20240303")
     // Not newer: from 1.20 on it needs macOS 13 or later. checkMinimum below guards this.
-    onnx("com.microsoft.onnxruntime:onnxruntime:1.19.2")
+    onnx("com.microsoft.onnxruntime:onnxruntime:" + if (newest) "1.23.2" else "1.19.2")
     implementation(files(slimOnnx))
 
     testImplementation("junit:junit:4.13.2")
@@ -256,7 +262,7 @@ compose.desktop.application {
         appResourcesRootDir.set(layout.dir(appFiles.map { it.destinationDir }))
         macOS {
             bundleID = "com.offlinetranscriber.mac"
-            minimumSystemVersion = "12.0"
+            minimumSystemVersion = minimumMacOs
             appCategory = "public.app-category.productivity"
             iconFile.set(file("icon/VoxNote.icns"))
             infoPlist {
@@ -275,6 +281,7 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(ap
 tasks.register("checkMinimum") {
     val app = layout.buildDirectory.dir("compose/binaries/main/app/VoxNote.app")
     val arm = isArm
+    val minimum = minimumMacOs
     doLast {
         val bad = ArrayList<String>()
         var n = 0
@@ -286,7 +293,7 @@ tasks.register("checkMinimum") {
             var at = 32
             repeat(d.getInt(16)) {
                 val v = when (d.getInt(at)) { 0x32 -> d.getInt(at + 12); 0x24 -> d.getInt(at + 8); else -> 0 }
-                if (v > (12 shl 16)) bad.add("$name needs macOS ${v shr 16}.${v shr 8 and 255}")
+                if (v > (minimum.substringBefore('.').toInt() shl 16)) bad.add("$name needs macOS ${v shr 16}.${v shr 8 and 255}")
                 at += d.getInt(at + 4)
             }
         }
@@ -296,6 +303,6 @@ tasks.register("checkMinimum") {
         }
         check(n > 5) { "Only $n libraries found in ${app.get()}" }
         check(bad.isEmpty()) { bad.joinToString("\n") }
-        println("$n programs and libraries checked: all run on macOS 12.0")
+        println("$n programs and libraries checked: all run on macOS $minimum")
     }
 }

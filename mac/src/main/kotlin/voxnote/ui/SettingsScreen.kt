@@ -48,7 +48,7 @@ fun SettingsScreen() {
                 Chooser("Stop when nobody speaks for", listOf(5, 10, 30, 60, 0), st.stopAfterMinutes, { if (it == 0) "Never stop by itself" else "$it minutes" },
                     { v -> set { it.copy(stopAfterMinutes = v) } })
                 val ctx = LocalContext.current
-                val mics = remember { listOf("" to "As in System Preferences") + Microphones.list(ctx) }
+                val mics = remember { listOf("" to "As in ${com.offlinetranscriber.util.MacNative.settingsApp}") + Microphones.list(ctx) }
                 Chooser("Microphone", mics, mics.firstOrNull { it.first == st.microphone } ?: (st.microphone to "${st.microphone} (not connected, the Mac's choice is used)"),
                     { it.second }, { m -> set { it.copy(microphone = m.first) } })
                 Text("A new choice counts from the next start.", style = MaterialTheme.typography.bodySmall)

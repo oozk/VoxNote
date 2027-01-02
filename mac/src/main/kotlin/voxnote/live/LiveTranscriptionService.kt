@@ -33,7 +33,7 @@ object LiveTranscriptionService {
                     { e -> live.problem.value = e; scope.launch { live.end() } },
                     { s -> live.silenced(when (s) { MicCapture.Silence.NONE -> null; MicCapture.Silence.TAKEN -> LiveController.MIC_TAKEN; MicCapture.Silence.MUTED -> LiveController.MIC_MUTED }) })
                 if (!m.start()) {
-                    live.problem.value = "No microphone could be opened. Connect one, or choose one in System Preferences › Sound › Input."
+                    live.problem.value = "No microphone could be opened. Connect one, or choose one in ${MacNative.settingsApp} › Sound › Input."
                     live.end()
                     return@launch
                 }

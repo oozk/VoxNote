@@ -46,7 +46,7 @@ class Speech {
         val name = Locale.forLanguageTag(language).getDisplayLanguage(Locale.ENGLISH)
         if (!MacNative.isMac) return "Reading aloud needs a Mac."
         val listing = ProcessBuilder("/usr/bin/say", "-v", "?").start().inputStream.bufferedReader().readText()
-        val voice = voiceFor(listing, language, Locale.getDefault()) ?: return "This Mac has no voice for $name. Add one in System Preferences › Accessibility › Spoken Content."
+        val voice = voiceFor(listing, language, Locale.getDefault()) ?: return "This Mac has no voice for $name. Add one in ${MacNative.settingsApp} › Accessibility › Spoken Content."
         val p = ProcessBuilder("/usr/bin/say", "-v", voice).redirectErrorStream(true).start()
         synchronized(this) { process = p }
         p.outputStream.use { it.write(text.toByteArray()) }

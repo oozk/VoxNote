@@ -8,6 +8,10 @@ import java.net.URI
 /** macOS functions from mac/native/mac_helper.mm. On other systems (tests) nothing happens and the microphone counts as allowed. */
 object MacNative {
     val isMac = System.getProperty("os.name").startsWith("Mac")
+    /** Since macOS 13 the settings have another name and order. */
+    private val before13 = System.getProperty("os.version").substringBefore('.').toIntOrNull()?.let { it < 13 } ?: false
+    val settingsApp = if (before13) "System Preferences" else "System Settings"
+    val microphoneSettings = if (before13) "System Preferences › Security & Privacy › Privacy › Microphone" else "System Settings › Privacy & Security › Microphone"
     private const val NOT_ASKED = 0
     private const val ALLOWED = 3
 

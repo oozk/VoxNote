@@ -1,11 +1,11 @@
 name: Mac app
-# Builds and tests VoxNote for macOS on real Macs, one with an Intel and one with an Apple chip.
+# Builds and tests VoxNote for macOS on real Macs: for macOS 12 and newer with each chip, and for macOS 27.
 on:
   workflow_dispatch:
   push:
     paths: ["mac/**", "app/src/main/java/**", "app/src/test/**", "engine-tinyasr/**", ".github/workflows/mac.yml"]
 permissions:
-  contents: write   # only for the draft release at the end
+  contents: read
 concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
@@ -15,8 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15-intel, chip: intel }
-          - { runner: macos-15, chip: apple }
+          - { runner: macos-15-intel, file: macOS-12-Monterey-Intel, options: "" }
+          - { runner: macos-15, file: macOS-12-Monterey-AppleChip, options: "" }
+          - { runner: xcode-27, file: macOS-27-AppleChip, options: "-Pnewest" }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -25,9 +26,9 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - name: Tests
-        run: ./gradlew -p mac test --console=plain
+        run: ./gradlew -p mac test ${{ matrix.options }} --console=plain
       - name: Package
-        run: ./gradlew -p mac packageDmg checkMinimum --console=plain
+        run: ./gradlew -p mac packageDmg checkMinimum ${{ matrix.options }} --console=plain
       - name: The packaged app transcribes speech
         run: |
           mkdir out
@@ -50,20 +51,28 @@ jobs:
           if pgrep -f VoxNote.app; then echo "::warning::did not quit"; fi
           ls -la ~/Library/Application\ Support/VoxNote
           sqlite3 ~/Library/Application\ Support/VoxNote/voxnote.db "select title, length(fullText) from transcriptions" || true
-      - name: Put the app in a draft release, which only the owner of the repository sees
-        if: success() && github.ref == 'refs/heads/voice-register'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: mac-2.4   # one for each version, so that a download that is going on does not break
+      - name: The Monterey version also works on the newest macOS
+        if: matrix.options != ''
         run: |
-          cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-${{ matrix.chip }}.dmg"
-          cp out/live.png "out/screenshot-${{ matrix.chip }}.png"
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "VoxNote for Mac, test build" --notes "Built by GitHub Actions. Not published." --target "$GITHUB_SHA"
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "out/VoxNote-${{ matrix.chip }}.dmg" "out/screenshot-${{ matrix.chip }}.png"
+          sw_vers
+          ./gradlew -p mac createDistributable --console=plain
+          mac/build/compose/binaries/main/app/VoxNote.app/Contents/MacOS/VoxNote --self-test app/src/test/resources/jfk.wav | tee out/self-test-monterey-version.txt
+          grep -q "SELF-TEST OK" out/self-test-monterey-version.txt
+      - name: Name the disk image
+        run: |
+          cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)-${{ matrix.file }}.dmg"
+          cd out && ls -l *.dmg && shasum -a 256 *.dmg
+      - name: Keep the disk image, to download from the page of this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoxNote-${{ matrix.file }}
+          path: out/*.dmg
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: VoxNote-${{ matrix.chip }}
+          name: Reports-${{ matrix.file }}
           path: |
             out/*.txt
             out/live.png
