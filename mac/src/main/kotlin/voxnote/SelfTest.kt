@@ -24,6 +24,7 @@ fun selfTest(file: File) = runBlocking {
     System.setProperty("voxnote.home", home.path)
     val c = AppContainer(appContext())
     c.startup()
+    println("VoxNote ${BuildConfig.VERSION_NAME} for ${BuildConfig.FOR_MAC}")
     println("System: ${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}")
     println("Languages: ${c.tinyPacks.languages()}")
     println("Microphones: ${Microphones.list(c.context).map { it.second }}, allowed: ${MacNative.micAllowed()}")

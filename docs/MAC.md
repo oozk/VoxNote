@@ -8,7 +8,7 @@ There are three files. Apple menu › About This Mac shows the macOS version and
 | macOS 12 (Monterey) to 26 with an Apple chip | `macOS-12-Monterey-AppleChip` |
 | macOS 12 (Monterey) to 26 with an Intel chip | `macOS-12-Monterey-Intel` |
 
-Both versions have the same functions. The one for macOS 27 has a newer ONNX Runtime, the one of the Android app. The Monterey file for Apple chips also runs on macOS 27.
+Once installed, Settings › About VoxNote shows which one it is. Both versions have the same functions. The one for macOS 27 has a newer ONNX Runtime, the one of the Android app. The Monterey file for Apple chips also runs on macOS 27.
 It does what the Android app does, with the same code for recognition, My Vocabulary, speakers, History and export.
 
 ## Install

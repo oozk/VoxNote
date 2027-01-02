@@ -243,8 +243,10 @@ tasks.test {
 val versionFile = tasks.register("versionFile") {
     val out = layout.buildDirectory.dir("generated/version")
     val v = appVersion
-    inputs.property("v", v); outputs.dir(out)
-    doLast { out.get().asFile.resolve("BuildConfig.kt").apply { parentFile.mkdirs() }.writeText("package com.offlinetranscriber\n\nobject BuildConfig { const val VERSION_NAME = \"$v\" }\n") }
+    // shown in Settings, so that the installed versions can be told apart
+    val forMac = (if (newest) "macOS 27" else "macOS 12 to 26") + (if (isArm) ", Apple chip" else ", Intel chip")
+    inputs.property("v", v); inputs.property("forMac", forMac); outputs.dir(out)
+    doLast { out.get().asFile.resolve("BuildConfig.kt").apply { parentFile.mkdirs() }.writeText("package com.offlinetranscriber\n\nobject BuildConfig { const val VERSION_NAME = \"$v\"; const val FOR_MAC = \"$forMac\" }\n") }
 }
 kotlin.sourceSets["main"].kotlin.srcDir(versionFile)
 

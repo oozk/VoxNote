@@ -81,7 +81,7 @@ fun SettingsScreen() {
                     "Your texts are in Library › Application Support › VoxNote in your home folder; Time Machine copies them like other files.", icon = Icons.Outlined.Lock)
                 BigButton("Delete all app data", Icons.Filled.DeleteForever, { confirmWipe = true }, secondary = true)
             }
-            AboutCard("${BuildConfig.VERSION_NAME} for Mac", c.tiny.version())
+            AboutCard("${BuildConfig.VERSION_NAME} for ${BuildConfig.FOR_MAC}", c.tiny.version())
         }
     }
     if (confirmWipe) ConfirmDialog("Delete all app data?",
