@@ -51,9 +51,10 @@ object Legal {
             "Creative Commons Attribution-ShareAlike 4.0 (data), Apache License 2.0 (program)", "https://creativecommons.org/licenses/by-sa/4.0/\nhttps://github.com/rspeer/wordfreq", "apache-2.0"),
         Part("Word lists: Hunspell dictionaries", "Used to select the words in the lists. The dictionaries themselves are not in the app.",
             "English: copyright 2000-2018 Kevin Atkinson (MIT and BSD). Dutch: copyright (c) 2020 OpenTaal (BSD 3-Clause or CC BY 3.0). French: Olivier R., Grammalecte (MPL 2.0). " +
-                "German: copyright (C) 1999-2016 Björn Jacke (GPL 2.0 or 3.0). Turkish: copyright (c) 2014 Harun Reşit Zafer (MIT). Spanish: Santiago Bosio and others (GPL 3.0, LGPL 3.0 or MPL 1.1).",
+                "Turkish: copyright (c) 2014 Harun Reşit Zafer (MIT). Spanish: Santiago Bosio and others (used under MPL 1.1).",
             "A licence for each language, named above", "https://github.com/wooorm/dictionaries", "mit", "bsd-3-clause"),
-        Part("Kotlin and AndroidX", "The programming language and the parts that screens and storage are made of.", "Copyright JetBrains s.r.o. and contributors; copyright The Android Open Source Project.",
+        Part("Word lists: german-wordlist", "Used to select the German words.", "By Markus Enzenberger and contributors, given to the public domain.", "CC0 1.0 Universal", "https://github.com/enz/german-wordlist"),
+        Part("Kotlin and AndroidX", "The programming language and the parts that screens and storage are made of.", "Copyright JetBrains s.r.o. and contributors; copyright The Android Open Source Project; copyright The Guava Authors.",
             "Apache License 2.0", "https://kotlinlang.org\nhttps://developer.android.com/jetpack/androidx", "apache-2.0"),
     )
     val phone = common + listOf(
