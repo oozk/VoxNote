@@ -350,7 +350,7 @@ private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, mod
                     } else if (p.gap) {
                         Text(p.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = (size * 0.7f).coerceAtLeast(16f).sp, fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else Column {
-                        text.labelAt(i)?.let { s -> LiveSpeakerLabel(text.nameOf(s), s, size) { onSpeaker(s) } }
+                        text.labelAt(i)?.let { s -> LiveSpeakerLabel(text.labelOf(p)!!, s, size) { onSpeaker(s) } }
                         if (i > 0 && text.paragraphs[i - 1].language != p.language)
                             Text(TinyLang.label(p.language), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         if (joined && i == text.paragraphs.lastIndex) Text(buildAnnotatedString { append(p.text); append(' '); withStyle(soft) { append(text.partial) } }, style = style)
@@ -386,7 +386,10 @@ private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Uni
     val app = LocalApp.current
     val c = app.appVm.container
     val saved by c.voices.all.collectAsStateWithLifecycle(emptyList())
-    var name by remember { mutableStateOf(text.names[speaker].orEmpty().takeIf { speaker !in text.doubtful }.orEmpty()) }
+    // the entry of an earlier conversation; one without a name has nothing to fill in yet
+    val known = c.live.knownAs(speaker)?.let { id -> saved.firstOrNull { it.id == id } }?.takeIf { it.about.conversations > 1 || !c.live.keptNow(speaker) }
+    val label = known != null && !known.named
+    var name by remember { mutableStateOf(text.names[speaker].orEmpty().takeIf { speaker !in text.doubtful && !c.live.hasLabelOnly(speaker) }.orEmpty()) }
     var remembering by remember { mutableStateOf(true) }
     val others = remember { c.live.othersThan(speaker) }
     fun save(n: String) {
@@ -396,14 +399,15 @@ private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Uni
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Who is ${text.nameOf(speaker)}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (speaker in text.doubtful) text.names[speaker]?.let { n ->
+                if (speaker in text.doubtful && !label) text.names[speaker]?.let { n ->
                     Text("This voice sounds like $n, but VoxNote is not sure.")
                     Button(onClick = { save(n) }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text("Yes, this is $n") }
-                    TextButton(onClick = { remembering = false; onDismiss(); app.appVm.viewModelScope.launch { c.live.nameSpeaker(speaker, "", false) } }) { Text("No, somebody else") }
+                    TextButton(onClick = { onDismiss(); app.appVm.viewModelScope.launch { c.live.nameSpeaker(speaker, "", true) } }) { Text("No, somebody else") }
                 }
+                known?.let { Text(heard(it), Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall) }
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-                val suggestions = saved.map { it.name } - text.names.values.toSet()
+                val suggestions = saved.filter { it.named }.sortedByDescending { it.about.heardAt }.map { it.name } - text.names.values.toSet()
                 if (suggestions.isNotEmpty()) {
                     Text("Someone you named before", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
                     suggestions.forEach { n -> TextButton(onClick = { save(n) }) { Text(n) } }
@@ -412,7 +416,7 @@ private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Uni
                     Text("Same person as", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
                     others.forEach { o -> TextButton(onClick = { onDismiss(); app.appVm.viewModelScope.launch { c.live.sameSpeaker(speaker, o) } }) { Text(text.nameOf(o), color = speakerColor(o)) } }
                 }
-                LabeledSwitch("Recognise this voice next time", "Saves a description of the voice on this phone, not the sound. Ask the person first.", remembering, { remembering = it })
+                LabeledSwitch("Recognise this voice next time", "Saves a voiceprint on this phone: numbers, not the sound. Ask the person first.", remembering, { remembering = it })
             }
         },
         confirmButton = { TextButton(onClick = { save(name) }, enabled = name.isNotBlank() || speaker in text.names) { Text("Save") } },

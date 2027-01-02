@@ -43,7 +43,8 @@ object Legal {
         Part("CAM++ (3D-Speaker)", "Tells voices apart.", "By the 3D-Speaker authors (ModelScope, Alibaba). ONNX file from sherpa-onnx (k2-fsa).", "Apache License 2.0", "https://github.com/modelscope/3D-Speaker", "apache-2.0"),
         Part("YAMNet", "Names sounds such as music or a doorbell.", "Copyright Google LLC and the TensorFlow authors.", "Apache License 2.0", "https://github.com/tensorflow/models/tree/master/research/audioset/yamnet", "apache-2.0"),
         Part("Silero VAD", "Detects speech and silence.", "Copyright (c) 2020-present Silero Team", "MIT License", "https://github.com/snakers4/silero-vad", "mit"),
-        Part("ONNX Runtime", "Runs the voice model.", "Copyright (c) Microsoft Corporation. Notices for the software inside it: ThirdPartyNotices.txt at the address below.", "MIT License", "https://github.com/microsoft/onnxruntime", "mit"),
+        Part("pyannote segmentation 3.0", "Hears who speaks when, and when people speak at once.", "Copyright (c) 2022 CNRS. By Hervé Bredin and others (pyannote.audio). ONNX file from sherpa-onnx (k2-fsa).", "MIT License", "https://huggingface.co/pyannote/segmentation-3.0", "mit"),
+        Part("ONNX Runtime", "Runs the models for voices and sounds.", "Copyright (c) Microsoft Corporation. Notices for the software inside it: ThirdPartyNotices.txt at the address below.", "MIT License", "https://github.com/microsoft/onnxruntime", "mit"),
         Part("Word lists: wordfreq", "Ordinary words, so that they are not taken for misspelt keywords. Selected and sorted for VoxNote; the lists stay under this licence.",
             "wordfreq, copyright 2022 Robyn Speer. Contains data from SUBTLEX (Marc Brysbaert et al., freely available), OpenSubtitles (opensubtitles.org), Google Books Ngrams (books.google.com/ngrams), " +
                 "Wikipedia, ParaCrawl and the Leeds Internet Corpus.",
@@ -56,7 +57,6 @@ object Legal {
             "Apache License 2.0", "https://kotlinlang.org\nhttps://developer.android.com/jetpack/androidx", "apache-2.0"),
     )
     val phone = common + listOf(
-        Part("LiteRT", "Runs the model that names sounds.", "Copyright Google LLC and the TensorFlow authors.", "Apache License 2.0", "https://github.com/google-ai-edge/LiteRT", "apache-2.0"),
         Part("whisper.cpp and ggml", "Optional engine for models you import.", "Copyright (c) 2023-2026 The ggml authors", "MIT License", "https://github.com/ggml-org/whisper.cpp", "mit"),
         Part("transcribe.cpp", "Optional engine for models you import.", "Copyright (c) 2026 The transcribe.cpp authors", "MIT License", "https://github.com/handy-computer/transcribe.cpp", "mit"),
         Part("miniz", "Unpacks data, inside transcribe.cpp.", "Copyright 2013-2014 RAD Game Tools and Valve Software\nCopyright 2010-2014 Rich Geldreich and Tenacious Software LLC", "MIT License", "https://github.com/richgel999/miniz", "mit"),

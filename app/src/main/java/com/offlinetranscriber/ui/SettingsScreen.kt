@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -39,7 +38,6 @@ import com.offlinetranscriber.data.BoostLevel
 import com.offlinetranscriber.data.PerformanceMode
 import com.offlinetranscriber.data.Quality
 import com.offlinetranscriber.export.ExportFormat
-import com.offlinetranscriber.live.KnownVoice
 import com.offlinetranscriber.util.DeviceInfo
 import com.offlinetranscriber.util.Languages
 import kotlinx.coroutines.launch
@@ -63,35 +61,18 @@ private fun NameAlerts(names: List<String>, onChange: (List<String>) -> Unit) {
     }
 }
 
-/** People whose voice is recognised by name. */
+/** The way to the voice register. */
 @Composable
 private fun SavedVoices() {
-    val c = LocalApp.current.appVm.container
-    val scope = rememberCoroutineScope()
-    val voices by c.voices.all.collectAsStateWithLifecycle(emptyList())
-    var renaming by remember { mutableStateOf<KnownVoice?>(null) }
-    var forgetting by remember { mutableStateOf<KnownVoice?>(null) }
-    if (voices.isEmpty()) return
-    Column {
-        Text("Voices you named", style = MaterialTheme.typography.bodyLarge)
-        voices.forEach { v ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(v.name, Modifier.weight(1f))
-                TextButton(onClick = { renaming = v }) { Text("Rename") }
-                TextButton(onClick = { forgetting = v }) { Text("Forget") }
-            }
+    val app = LocalApp.current
+    val voices by app.appVm.container.voices.all.collectAsStateWithLifecycle(emptyList())
+    val n = voices.count { it.named }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("People it recognises", style = MaterialTheme.typography.bodyLarge)
+            Text(if (voices.isEmpty()) "Nobody yet" else "$n with a name, ${voices.size - n} without", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-    renaming?.let { v ->
-        var name by remember { mutableStateOf(v.name) }
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Rename ${v.name}") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)) },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { scope.launch { c.voices.rename(v.id, name) }; renaming = null }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
-    }
-    forgetting?.let { v ->
-        ConfirmDialog("Forget ${v.name}'s voice?", "VoxNote will no longer recognise it. Names in saved texts stay.", "Forget",
-            onConfirm = { scope.launch { c.voices.forget(v.id) } }, onDismiss = { forgetting = null }, destructive = true)
+        TextButton(onClick = { app.go("people") }) { Text("Open") }
     }
 }
 

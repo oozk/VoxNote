@@ -68,12 +68,14 @@ object TinyLang {
 }
 
 /**
- * Finds and unpacks the TinyASR files: the packs bundled in the APK (gzipped assets, unpacked on
- * first use) and packs the user imported. No network is involved.
+ * Finds the TinyASR files: the packs that come with the app, which are read where they are, and packs the user imported.
+ * Paths are as the native library takes them: a file, or "file|first byte|length" for a part of the APK. No network is involved.
  */
 class TinyPackStore(
     private val dir: File,
     private val assetNames: () -> List<String>,
+    /** Where a bundled file is; null when it cannot be read in place. */
+    private val locate: (String) -> String?,
     private val openAsset: (String) -> InputStream,
 ) {
     data class Installed(val name: String, val languages: List<String>, val bundled: Boolean)
@@ -101,25 +103,34 @@ class TinyPackStore(
         return all.firstOrNull { it.equals(c, true) } ?: all.firstOrNull { TinyLang.base(it) == TinyLang.base(c).let { b -> if (b == "nb" || b == "nn") "no" else b } }
     }
 
-    /** The unpacked model file that recognises [code] (an exact code from [languages]). */
-    @Synchronized fun fileFor(code: String): File {
+    /** The model file that recognises [code] (an exact code from [languages]). */
+    @Synchronized fun pathFor(code: String): String {
         val p = installed().firstOrNull { code in it.languages } ?: throw IllegalStateException("No language pack for ${TinyLang.label(code)} is installed.")
-        return if (p.bundled) unpack(p.name + PACK_ASSET, "${p.name}.tzf") else File(importedDir, "${p.name}.tzf")
+        return if (p.bundled) bundled(p.name + PACK_ASSET) else File(importedDir, "${p.name}.tzf").path
     }
 
-    val vad: File @Synchronized get() = unpack("silero_vad.onnx.gzip", "silero_vad.onnx")
-    val lid: File @Synchronized get() = unpack("tinylid.bin.gzip", "tinylid.bin")
+    val vad: String @Synchronized get() = bundled("silero_vad.onnx")
+    val lid: String @Synchronized get() = bundled("tinylid.bin")
 
-    private fun unpack(asset: String, name: String): File {
-        val f = File(File(dir, "v$REVISION").apply { mkdirs() }, name)
+    private val located = HashMap<String, String>()
+
+    private fun bundled(name: String): String = located.getOrPut(name) { locate(name) ?: copy(name) }
+
+    /** Only where a file cannot be read in place. */
+    private fun copy(name: String): String {
+        val f = File(File(dir, "copy-$REVISION").apply { mkdirs() }, name)
         if (!f.exists()) {
-            // files of an older app version are not needed any more
-            dir.listFiles().orEmpty().filter { it.name.startsWith("v") && it.name != "v$REVISION" }.forEach { it.deleteRecursively() }
             val tmp = File(f.parentFile, "$name.part")
-            GZIPInputStream(openAsset(asset), 1 shl 16).use { i -> tmp.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-            check(tmp.renameTo(f)) { "Could not unpack $name" }
+            openAsset(name).use { i -> tmp.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+            check(tmp.renameTo(f)) { "Could not copy $name" }
         }
-        return f
+        return f.path
+    }
+
+    /** Removes what earlier versions of the app unpacked and no longer need (up to 165 MB), and imports that broke off. */
+    @Synchronized fun tidy() {
+        dir.listFiles().orEmpty().filter { it.name != importedDir.name && it.name != "copy-$REVISION" }.forEach { it.deleteRecursively() }
+        importedDir.listFiles().orEmpty().filter { it.name.endsWith(".part") }.forEach { it.delete() }
     }
 
     /** Adds a downloaded pack (.tzf.gz or .tzf). It is loaded once to prove it works. */
@@ -136,7 +147,7 @@ class TinyPackStore(
                 (if (gz) GZIPInputStream(b, 1 shl 16) else b).use { i -> tmp.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
             }
             TinyAsrNative.ensureLoaded()
-            val h = try { TinyAsrNative.nativeLoad(tmp.path, vad.path, 1) } catch (e: IllegalStateException) {
+            val h = try { TinyAsrNative.nativeLoad(tmp.path, vad, 1) } catch (e: IllegalStateException) {
                 throw IllegalArgumentException("This is not a TinyASR language pack (.tzf.gz): ${e.message}")
             }
             val langs = try { TinyAsrNative.nativeLanguages(h) } finally { TinyAsrNative.nativeFree(h) }
@@ -150,10 +161,10 @@ class TinyPackStore(
 
     fun remove(name: String) { File(importedDir, "$name.tzf").delete(); File(importedDir, "$name.langs").delete() }
 
-    fun deleteAll() { dir.deleteRecursively() }
+    @Synchronized fun deleteAll() { dir.deleteRecursively(); located.clear() }
 
     companion object {
-        const val PACK_ASSET = ".tzf.gzip"
+        const val PACK_ASSET = ".tzf"
         /** Changes whenever the bundled model files change. */
         const val REVISION = "82df8aa"
     }

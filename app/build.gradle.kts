@@ -23,13 +23,13 @@ android {
         applicationId = "com.offlinetranscriber"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.3.0"
+        versionCode = 7
+        versionName = "2.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            // arm64-v8a: virtually all current phones/tablets. x86_64: emulators & Chromebooks.
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            // arm64-v8a: virtually all current phones and tablets; see gradle.properties
+            abiFilters += (findProperty("voxnote.abis") as String).split(",")
         }
         externalNativeBuild {
             cmake {
@@ -52,9 +52,10 @@ android {
 
     buildTypes {
         release {
-            // the same code as the tests run: shrinking could break what only runs on a phone, and saves little next to the models
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // only leaves out code and resources that nothing uses; see proguard-rules.pro
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
@@ -81,7 +82,7 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += listOf("gzip", "tflite", "onnx") }   // language packs are compressed already
+    androidResources { noCompress += listOf("tzf", "bin", "onnx") }   // read where they are, without a second copy on the phone
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = false
@@ -105,7 +106,7 @@ tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) })
     // a JNI library can be loaded by only one classloader per JVM (Robolectric uses its own)
     forkEvery = 1
-    listOf("native.lib.path", "test.model.path", "test.audio.path", "tc.lib.path", "tc.model.path", "tc.diarize.path", "vad.model.path", "tiny.lib.path", "tiny.models.path", "speakers.path", "speakers.print").forEach { key ->
+    listOf("native.lib.path", "test.model.path", "test.audio.path", "tc.lib.path", "tc.model.path", "tc.diarize.path", "vad.model.path", "tiny.lib.path", "tiny.models.path", "speakers.path", "speakers.print", "speakers.once").forEach { key ->
         (project.findProperty(key) as String?)?.let { systemProperty(key, it) }
     }
     testLogging {
@@ -137,8 +138,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("com.google.ai.edge.litert:litert:1.4.2")   // runs the sound labels model
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")   // runs the voice model
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")   // runs the models for voices and sounds
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.23.2")   // the same, for the computer that runs the tests

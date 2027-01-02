@@ -39,9 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.FileInputStream
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -111,9 +108,11 @@ class LiveController(private val c: AppContainer) {
     /** Who is who in the conversation on screen. */
     private val voices = Voices()
     private var savedSpeakers: List<Int?> = emptyList()
+    private var savedNames: Map<Int, String> = emptyMap()
 
     init {
-        scope.launch { c.voices.all.collect { voices.setKnown(it); current.value?.speakersChanged() } }
+        // read again under the lock, so that an older list never undoes what was just learned
+        scope.launch { c.voices.all.collect { mutex.withLock { voices.setKnown(c.voices.list()) }; current.value?.speakersChanged() } }
         scope.launch {
             combine(c.vocabulary.all.map { l -> l.map { it.toTerm() } }.distinctUntilChanged(), c.settings.settings.map { it.alertNames to it.myLanguages }.distinctUntilChanged(), heard) { t, (names, _), h -> Triple(t, names, h) }
                 .collectLatest { (t, names, h) -> _active.value = ActiveTerms.choose(t, names, h, c.myLanguages()) }
@@ -140,10 +139,10 @@ class LiveController(private val c: AppContainer) {
         if (title.isEmpty() || current.value == null) title = newTitle(source)
         terms = loadTerms()
         voices.setKnown(c.voices.list())
-        val speakers = if (s.liveSpeakers) SpeakerTracker(voices, { CamPlusEncoder(voiceModel()) }) {
+        val speakers = if (s.liveSpeakers) SpeakerTracker(voices, { CamPlusEncoder(c.context.assets.model(VOICE_MODEL)) }, { PyannoteSplitter(c.context.assets.model(SPLIT_MODEL)) },
+            busy = { current.value?.isBehind == true || c.tooWarm() },
             // never in the way of speech recognition
-            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-        } else null
+            prepareThread = { runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } }) else null
         val (language, candidates) = languageFor(s)
         val backend = TinyLiveBackend(c.tiny, choose(terms, s).phrases, TinyBoost.score(s.vocabularyBoost.strength), lowCpu = s.performanceMode != PerformanceMode.MAXIMUM)   // half the CPU, same accuracy on FLEURS clips
         val t = LiveTranscriber(backend, language, candidates, polisher(s, terms), current.value?.text?.value?.paragraphs.orEmpty(), speakers, voices)
@@ -271,6 +270,7 @@ class LiveController(private val c: AppContainer) {
         withContext(Dispatchers.IO) { t.join(120_000) }
         dropIfDeleted()
         if (c.settings.current().saveLiveText) save(t)
+        teach()
         val engine = CorrectionEngine(terms)
         if (!engine.isEmpty) c.vocabulary.recordHits(t.text.value.paragraphs.filter { !it.typed && !it.gap }.flatMap { engine.analyze(0, it.text, it.language).second }.toSet())
         endedAt = clock()
@@ -288,7 +288,7 @@ class LiveController(private val c: AppContainer) {
         if (c.settings.current().saveLiveText) save(t)
         savedId?.takeIf { c.transcriptions.get(it) != null }?.let { return@withLock c.transcriptions.exportDocument(it) }
         val text = t.text.value
-        ExportDocument(title, text.paragraphs.map { p -> ExportSegment(p.startMs, p.endMs, p.text, if (p.typed) "Me" else p.speaker?.takeIf { text.showsNames }?.let(text::nameOf)) })
+        ExportDocument(title, text.paragraphs.map { p -> ExportSegment(p.startMs, p.endMs, p.text, if (p.typed) "Me" else if (text.showsNames) text.labelOf(p) else null) })
     }
 
     private suspend fun save(t: LiveTranscriber, unfinished: Boolean = false) {
@@ -297,8 +297,9 @@ class LiveController(private val c: AppContainer) {
         val now = listOf(p, names, terms.size)
         if (savedId != null && now == saved) return   // nothing new was said: leave the storage alone
         if (p.isNotEmpty()) runCatching {
-            savedId = c.transcriptions.saveLive(savedId, title, p, terms, names, savedSpeakers, _active.value.ids.size, t.polish)
+            savedId = c.transcriptions.saveLive(savedId, title, p, terms, names, savedSpeakers, _active.value.ids.size, savedNames, t.polish)
             savedSpeakers = p.map { it.speaker }
+            savedNames = names
             saved = now
         }
             .onFailure { problem.value = "The text could not be saved: ${it.message}" }
@@ -311,6 +312,7 @@ class LiveController(private val c: AppContainer) {
     suspend fun clear() = mutex.withLock {
         dropIfDeleted()
         current.value?.let { if (c.settings.current().saveLiveText) save(it, unfinished = true) }
+        teach()
         restart()
     }
 
@@ -333,8 +335,12 @@ class LiveController(private val c: AppContainer) {
 
     // ---- who is speaking ----
 
-    /** Saved voices and whether a voice is one of them. */
-    fun isRemembered(speaker: Int) = voices.knownId(speaker) != null
+    /** Entry of the register that a voice belongs to. */
+    fun knownAs(speaker: Int): Long? = voices.knownId(speaker)
+    /** This conversation itself brought the voice into the register. */
+    fun keptNow(speaker: Int) = voices.isOwn(speaker)
+    /** What is shown is a label such as "Voice 7", not a name. */
+    fun hasLabelOnly(speaker: Int) = voices.hasLabelOnly(speaker)
     /** Other voices in this conversation. */
     fun othersThan(speaker: Int): List<Int> = voices.ids() - voices.resolve(speaker)
 
@@ -342,17 +348,82 @@ class LiveController(private val c: AppContainer) {
     suspend fun nameSpeaker(speaker: Int, name: String, remember: Boolean) = mutex.withLock {
         val n = name.trim().replace('\n', ' ')
         val print = voices.printOf(speaker)
-        val known = if (n.isNotEmpty() && remember && print != null) c.voices.remember(n, print) else null
-        if (known != null) voices.setKnown(c.voices.list())
+        val old = voices.knownId(speaker)?.let { id -> c.voices.list().firstOrNull { it.id == id } }
+        val mistaken = old != null && old.named && !old.name.equals(n, ignoreCase = true)
+        // a name given in this conversation can be a typing error; an older one was somebody else's voice
+        val typo = mistaken && n.isNotEmpty() && remember && voices.namedByUser(speaker) && old!!.about.conversations <= 1
+        if (mistaken && !typo && print != null) c.voices.unlearn(old!!.id, print)
+        val known = when {
+            n.isEmpty() -> null
+            !remember -> { if (old?.named == false) c.voices.forget(old.id); old?.id?.takeIf { old.named && !mistaken } }
+            print == null -> old?.id?.takeIf { old.named && !mistaken }
+            else -> {
+                val id = if (old != null && (typo || !old.named)) renameInRegister(old, n) else null
+                if (id == null || !voices.counted(speaker)) c.voices.remember(n, print, voices.untaught(speaker).toInt(), title.takeIf { c.settings.current().saveLiveText }, !voices.counted(speaker)) else id
+            }
+        }
+        voices.setKnown(c.voices.list())
         // the name of somebody who is already on screen: it is the same person
         val other = voices.names().entries.firstOrNull { it.value.equals(n, ignoreCase = true) && it.key != voices.resolve(speaker) }?.key
         if (n.isNotEmpty() && other != null) voices.same(speaker, other)
-        voices.name(speaker, n, known ?: voices.knownId(speaker).takeIf { n.isNotEmpty() && other != null })
+        voices.name(speaker, n, known ?: voices.knownId(speaker).takeIf { n.isNotEmpty() && other != null }, keep = remember || n.isEmpty())
         speakersEdited(speaker)
     }
 
     /** The user says that two voices are one person. */
-    suspend fun sameSpeaker(speaker: Int, other: Int) = mutex.withLock { voices.same(speaker, other); speakersEdited(speaker) }
+    suspend fun sameSpeaker(speaker: Int, other: Int) = mutex.withLock {
+        val list = c.voices.list()
+        val (a, b) = listOf(speaker, other).map { s -> voices.knownId(s)?.let { id -> list.firstOrNull { it.id == id } } }
+        voices.same(speaker, other)
+        // one of them was kept without a name: that is this person too
+        if (a != null && b != null && a.id != b.id && !(a.named && b.named)) {
+            val (gone, stays) = if (b.named || !a.named) a to b else b to a
+            mergeKnown(gone, stays)
+        }
+        speakersEdited(speaker)
+    }
+
+    // ---- the register ----
+
+    /** Names somebody in the register; a name that is there already means the same person. */
+    suspend fun renameKnown(id: Long, name: String) = mutex.withLock { c.voices.list().firstOrNull { it.id == id }?.let { renameInRegister(it, name) }; registerChanged() }
+
+    /** Two entries of the register are one person, called as [to]. */
+    suspend fun sameKnown(from: Long, to: Long) = mutex.withLock {
+        val list = c.voices.list()
+        mergeKnown(list.firstOrNull { it.id == from } ?: return@withLock, list.firstOrNull { it.id == to } ?: return@withLock)
+        registerChanged()
+    }
+
+    private fun registerChanged() { current.value?.speakersChanged() }
+
+    private suspend fun renameInRegister(v: KnownVoice, name: String): Long {
+        val id = c.voices.rename(v.id, name)
+        voices.moved(v.id, id)
+        voices.setKnown(c.voices.list())
+        if (!v.named) c.transcriptions.renameVoice(v.name, name.trim().replace('\n', ' '))
+        return id
+    }
+
+    private suspend fun mergeKnown(from: KnownVoice, to: KnownVoice) {
+        c.voices.merge(from.id, to.id)
+        voices.moved(from.id, to.id)
+        voices.setKnown(c.voices.list())
+        if (!from.named) c.transcriptions.renameVoice(from.name, to.name)
+    }
+
+    /** The register learns from the conversation that ends: new prints of people it knows, and who was new. */
+    private suspend fun teach() = runCatching {
+        val s = c.settings.current()
+        val heardIn = title.takeIf { s.saveLiveText && savedId != null }
+        val lessons = voices.lessons(s.keepVoices)
+        for (l in lessons) {
+            val id = l.known?.also { c.voices.learn(it, l.print.takeIf { l.enough }, if (l.enough) l.seconds.toInt() else 0, l.newConversation, heardIn) } ?: c.voices.keep(l.print, l.seconds.toInt(), heardIn)
+            voices.learned(l, id)
+        }
+        if (lessons.isNotEmpty()) voices.setKnown(c.voices.list())
+        c.voices.tidy()
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     private suspend fun speakersEdited(speaker: Int) {
         val t = current.value ?: return
@@ -363,23 +434,16 @@ class LiveController(private val c: AppContainer) {
         if (_source.value == null && c.settings.current().saveLiveText) save(t)
     }
 
-    private fun voiceModel(): ByteBuffer = runCatching {
-        c.context.assets.openFd(VOICE_MODEL).use { f -> FileInputStream(f.fileDescriptor).channel.map(FileChannel.MapMode.READ_ONLY, f.startOffset, f.declaredLength) as ByteBuffer }
-    }.getOrElse {
-        val b = c.context.assets.open(VOICE_MODEL).use { it.readBytes() }
-        ByteBuffer.allocateDirect(b.size).apply { put(b); rewind() }
-    }
-
     /** The conversation's saved text is gone from History: forget it here too instead of saving it again. */
     private suspend fun dropIfDeleted() { if (savedId?.let { c.transcriptions.get(it) == null } == true) restart() }
 
     private fun restart() {
         val source = _source.value
         if (source == null) reset()
-        else { current.value?.clear(); savedId = null; savedSpeakers = emptyList(); saved = null; heard.value = emptySet(); title = newTitle(source) }
+        else { current.value?.clear(); savedId = null; savedSpeakers = emptyList(); savedNames = emptyMap(); saved = null; heard.value = emptySet(); title = newTitle(source) }
     }
 
-    private fun reset() { current.value = null; savedId = null; savedSpeakers = emptyList(); saved = null; heard.value = emptySet(); title = ""; voices.clear() }
+    private fun reset() { current.value = null; savedId = null; savedSpeakers = emptyList(); savedNames = emptyMap(); saved = null; heard.value = emptySet(); title = ""; voices.clear() }
 
     private fun newTitle(source: LiveSource) = (if (source == LiveSource.MICROPHONE) "Live " else "Phone audio ") +
         java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
@@ -416,6 +480,7 @@ class LiveController(private val c: AppContainer) {
 
     companion object {
         private const val VOICE_MODEL = "speakers/campplus.onnx"
+        private const val SPLIT_MODEL = "speakers/segmentation.onnx"
         /** Shorter silences of the microphone are not marked in the text. */
         private const val GAP_MS = 5_000L
         const val MIC_TAKEN = "A call or another app is using the microphone, so VoxNote hears nothing. It goes on by itself when the microphone is free."

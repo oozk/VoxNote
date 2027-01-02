@@ -5,7 +5,10 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.immediateTransaction
+import androidx.room.migration.Migration
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -17,7 +20,7 @@ import java.io.File
         SegmentEntity::class, SuggestionEntity::class, SettingEntity::class,
         WordReplacementEntity::class, ModeEntity::class, VoiceEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,9 +47,21 @@ abstract class AppDatabase : RoomDatabase() {
     }
 
     companion object {
+        /** The same step as Android's automatic one. */
+        private val TO_5 = object : Migration(4, 5) {
+            override fun migrate(connection: SQLiteConnection) = listOf(
+                "ALTER TABLE segments ADD COLUMN alsoSpeaker INTEGER DEFAULT NULL",
+                "ALTER TABLE voices ADD COLUMN named INTEGER NOT NULL DEFAULT 1",
+                "ALTER TABLE voices ADD COLUMN notPrints BLOB DEFAULT NULL",
+                "ALTER TABLE voices ADD COLUMN seconds INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE voices ADD COLUMN conversations INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE voices ADD COLUMN heardIn TEXT DEFAULT NULL").forEach { connection.execSQL(it) }
+        }
+
         fun create(context: Context, inMemory: Boolean = false): AppDatabase {
             val b = if (inMemory) Room.inMemoryDatabaseBuilder<AppDatabase>() else Room.databaseBuilder<AppDatabase>(File(context.filesDir, "voxnote.db").path)
-            return b.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build()
+            return open(b)
         }
+        internal fun open(b: Builder<AppDatabase>) = b.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).addMigrations(TO_5).build()
     }
 }

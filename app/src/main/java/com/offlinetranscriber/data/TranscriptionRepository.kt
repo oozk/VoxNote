@@ -32,20 +32,21 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
 
     /**
      * Saves the text of a live transcription (there is no audio). Called repeatedly during a long one,
-     * so a crash loses a few seconds at most. Returns its id. [names]: the voices that have one. [speakersBefore]:
+     * so a crash loses a few seconds at most. Returns its id. [names]: the voices that have one, [namesBefore]: at the last save. [speakersBefore]:
      * who said each part at the last save, so that a speaker the user corrected in History is left alone.
      * [listenedFor]: how many of [terms] the recogniser knew. [polish] shows words after an edited part.
      */
     suspend fun saveLive(id: Long?, title: String, paragraphs: List<com.offlinetranscriber.live.LiveParagraph>, terms: List<com.offlinetranscriber.vocab.VocabTerm>,
                          names: Map<Int, String> = emptyMap(), speakersBefore: List<Int?> = emptyList(), listenedFor: Int = terms.size,
+                         namesBefore: Map<Int, String> = emptyMap(),
                          polish: (String, String) -> String = { t, _ -> t }): Long = db.withTransaction {
         val old = id?.let { jobs.get(it) }
         val t = (old ?: TranscriptionEntity(title = title, audioPath = "", modelName = "TinyASR live")).copy(
             status = JobStatus.COMPLETED, progress = 1f, audioDurationMs = paragraphs.lastOrNull()?.endMs ?: 0,
             languageDetected = paragraphs.groupingBy { it.language }.eachCount().maxByOrNull { it.value }?.key?.let { com.offlinetranscriber.live.TinyLang.base(it) },
             speakerNames = nameLines(names + (if (paragraphs.any { it.typed }) mapOf(TYPED_SPEAKER to "Me") else emptyMap()) +
-                // a name with a question mark was the app's own guess
-                old?.speakerNameMap().orEmpty().filterValues { !it.endsWith("?") }),
+                // what the user wrote in History stays; what the app wrote can have changed
+                old?.speakerNameMap().orEmpty().filter { (k, v) -> v != namesBefore[k] && !v.endsWith("?") }),
             vocabularyNote = if (terms.isEmpty()) "No vocabulary used." else "${terms.size} vocabulary terms (TinyASR)." +
                 (if (listenedFor < terms.size) " The recogniser listened for $listenedFor of them; all were used to correct the text." else ""),
             updatedAt = System.currentTimeMillis())
@@ -58,8 +59,9 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         val moved = plan.mapIndexedNotNull { at, slot ->
             if (slot !is LivePlan.Keep) return@mapIndexedNotNull null
             val p = paragraphs.getOrNull(slot.paragraph)
-            val speaker = if (p != null && slot.paragraph < speakersBefore.size && !p.typed && p.speaker != speakersBefore[slot.paragraph]) p.speaker else slot.segment.speaker
-            slot.segment.copy(position = at, speaker = speaker).takeIf { it != slot.segment }
+            // unless the user said who it was
+            val follow = p != null && !p.typed && slot.paragraph < speakersBefore.size && slot.segment.speaker == speakersBefore[slot.paragraph]
+            slot.segment.copy(position = at, speaker = if (follow) p!!.speaker else slot.segment.speaker, alsoSpeaker = if (follow) p!!.also else slot.segment.alsoSpeaker).takeIf { it != slot.segment }
         }
         if (moved.isNotEmpty()) segments.updateAll(moved)
         val places = plan.withIndex().filter { it.value is LivePlan.Fresh }
@@ -70,7 +72,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         }
         val ids = segments.insertAll(fresh.mapIndexed { i, p ->
             SegmentEntity(transcriptionId = tid, position = places[i].index, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text,
-                speaker = if (p.typed) TYPED_SPEAKER else p.speaker)
+                speaker = if (p.typed) TYPED_SPEAKER else p.speaker, alsoSpeaker = p.also)
         })
         if (terms.isNotEmpty() && fresh.isNotEmpty()) {
             val engine = CorrectionEngine(terms)
@@ -183,6 +185,15 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
 
     private fun nameLines(m: Map<Int, String>) = m.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value.replace('\n', ' ')}" }
 
+    /** An unnamed voice got a name: "Voice 7" becomes that name in every text. */
+    suspend fun renameVoice(label: String, name: String) = db.withTransaction {
+        for (t in jobs.withSpeakerName("%=$label%")) {
+            val map = t.speakerNameMap()
+            val fixed = map.mapValues { (_, v) -> if (v == label || v == "$label?") name else v }
+            if (fixed != map) jobs.update(t.copy(speakerNames = nameLines(fixed)))
+        }
+    }
+
     /** All parts of speaker [from] become speaker [to] (fixes one person split into two). */
     suspend fun mergeSpeakers(tid: Long, from: Int, to: Int) {
         if (from == to) return
@@ -192,7 +203,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
 
     suspend fun setSegmentSpeaker(segmentId: Long, speaker: Int?) {
         val s = segments.get(segmentId) ?: return
-        segments.update(s.copy(speaker = speaker))
+        segments.update(s.copy(speaker = speaker, alsoSpeaker = null, edited = true))
     }
 
     // ---------- editing ----------
@@ -261,7 +272,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         val parts = segments.forTranscription(tid)
         // one voice without a name says nothing
         val labels = parts.mapNotNull { it.speaker }.distinct().let { it.size > 1 || it.any { s -> s in t.speakerNameMap() } }
-        val segs = parts.map { ExportSegment(it.startMs, it.endMs, it.text, if (labels) t.speakerName(it.speaker) else null) }
+        val segs = parts.map { ExportSegment(it.startMs, it.endMs, it.text, if (labels) t.speakerLabel(it) else null) }
         val meta = if (!includeMetadata) emptyList() else listOfNotNull(
             "Date" to Format.date(t.createdAt),
             "Duration" to Format.duration(t.audioDurationMs),

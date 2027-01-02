@@ -1,6 +1,7 @@
 package com.offlinetranscriber
 
 import android.net.Uri
+import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.offlinetranscriber.audio.AudioDecoder
@@ -49,6 +50,33 @@ class MacTest {
                 else -> null
             }
         } as TargetDataLine
+    }
+
+    @Test fun `version 2_3's texts and people stay after the update`() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val schema = org.json.JSONObject(File("schemas/com.offlinetranscriber.data.AppDatabase/4.json").readText()).getJSONObject("database")
+        androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(File(dir, "voxnote.db").path).let { db ->
+            val tables = schema.getJSONArray("entities")
+            for (i in 0 until tables.length()) {
+                val t = tables.getJSONObject(i)
+                fun sql(q: String) = db.execSQL(q.replace("\${TABLE_NAME}", t.getString("tableName")))
+                sql(t.getString("createSql"))
+                t.optJSONArray("indices")?.let { a -> for (k in 0 until a.length()) sql(a.getJSONObject(k).getString("createSql")) }
+            }
+            schema.getJSONArray("setupQueries").let { a -> for (k in 0 until a.length()) db.execSQL(a.getString(k)) }
+            db.execSQL("INSERT INTO voices (name, prints, size, createdAt, updatedAt) VALUES ('Jack', x'0000803f00000000', 2, 1, 1)")
+            db.execSQL("INSERT INTO keywords (phrase, phraseKey, alternatives, category, priority, hitCount, createdAt, updatedAt) VALUES ('Thermo Fisher', 'thermofisher', '', 'Work', 1, 3, 1, 1)")
+            db.execSQL("PRAGMA user_version = 4")
+            db.close()
+        }
+        val db = androidx.room.Room.databaseBuilder<com.offlinetranscriber.data.AppDatabase>(File(dir, "voxnote.db").path).let(com.offlinetranscriber.data.AppDatabase::open)
+        runBlocking {
+            assertEquals("Thermo Fisher", db.keywords().all().single().phrase)
+            val v = com.offlinetranscriber.data.VoiceRepository(db.voices()).list().single()
+            assertEquals(listOf("Jack", true, 1, 0), listOf(v.name, v.named, v.prints.size, v.about.conversations))
+        }
+        db.close()
+        dir.deleteRecursively()
     }
 
     @Test fun `microphone is opened again after it was unplugged`() {

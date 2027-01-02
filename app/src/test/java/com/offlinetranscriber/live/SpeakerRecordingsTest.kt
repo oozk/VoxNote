@@ -29,7 +29,10 @@ class SpeakerRecordingsTest {
             var busy = 0L
             val encoder = voiceEncoder()
             val timed = object : VoiceEncoder { override fun print(pcm: FloatArray): FloatArray { val t = System.nanoTime(); return encoder.print(pcm).also { busy += System.nanoTime() - t } } }
-            val t = LiveTranscriber(TinyLiveBackend(app.tiny, emptyList(), 0f, lowCpu = true), "en", listOf("en"), speakers = SpeakerTracker(Voices(), { timed })).start()
+            val t = LiveTranscriber(TinyLiveBackend(app.tiny, emptyList(), 0f, lowCpu = true), "en", listOf("en"), speakers = SpeakerTracker(Voices(), { timed }, if (System.getProperty("speakers.once") != null) null else ({
+                val s = splitter()
+                object : SpeechSplitter { override fun split(pcm: FloatArray): ByteArray { val n = System.nanoTime(); return s.split(pcm).also { busy += System.nanoTime() - n } } }
+            }))).start()
             for (i in x.indices step 8000) { while (t.waitingMs > 2000) Thread.sleep(5); t.feed(x.copyOfRange(i, minOf(i + 8000, x.size))) }
             t.finish(); t.join()
             val r = t.text.value
@@ -45,7 +48,7 @@ class SpeakerRecordingsTest {
             var right = 0
             while (left.isNotEmpty()) { val b = left.removeAt(0); right += b.value; left.removeAll { it.key.first == b.key.first || it.key.second == b.key.second } }
             println("SPEAKERS ${f.name}: ${100 * right / count.values.sum().coerceAtLeast(1)} % of ${count.values.sum()} words, ${truth.map { it.third }.distinct().size} people, " +
-                "${r.paragraphs.mapNotNull { it.speaker }.distinct().size} voices, voice model busy ${"%.1f".format(busy / 1e7 / (x.size / 16_000.0))} % of the time")
+                "${r.paragraphs.mapNotNull { it.speaker }.distinct().size} voices, ${r.paragraphs.count { it.also != null }} passages at once, voice models busy ${"%.1f".format(busy / 1e7 / (x.size / 16_000.0))} % of the time")
             if (System.getProperty("speakers.print") != null) println(r.plain())
         }
     }

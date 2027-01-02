@@ -1,11 +1,11 @@
 package com.offlinetranscriber.live
 
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import android.content.res.AssetManager
 import android.os.Process
-import org.tensorflow.lite.Interpreter
-import java.io.FileInputStream
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
+import java.nio.FloatBuffer
 import java.util.concurrent.ArrayBlockingQueue
 
 /**
@@ -14,9 +14,7 @@ import java.util.concurrent.ArrayBlockingQueue
  */
 class SoundLabels(assets: AssetManager, private val onSound: (String?) -> Unit) : AutoCloseable {
     private val choice = SoundChoice(assets.open("sounds/yamnet_labels.txt").bufferedReader().readLines())
-    private val model: ByteBuffer = assets.openFd("sounds/yamnet.tflite").use { f ->
-        FileInputStream(f.fileDescriptor).channel.map(FileChannel.MapMode.READ_ONLY, f.startOffset, f.declaredLength)
-    }
+    private val model = assets.model("sounds/yamnet.onnx")
     private val queue = ArrayBlockingQueue<FloatArray>(20)
     @Volatile private var open = true
     private val worker = Thread(::work, "sound-labels").apply { isDaemon = true; start() }
@@ -29,10 +27,11 @@ class SoundLabels(assets: AssetManager, private val onSound: (String?) -> Unit) 
         // never in the way of speech recognition
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         try {
-            Interpreter(model, Interpreter.Options().setNumThreads(1)).use { net ->
+            val env = OrtEnvironment.getEnvironment()
+            OrtSession.SessionOptions().use { o -> o.setIntraOpNumThreads(1); env.createSession(model, o) }.use { net ->
+                val input = net.inputNames.first()
                 val window = FloatArray(WINDOW)
                 var fill = 0
-                val scores = Array(1) { FloatArray(net.getOutputTensor(0).shape().last()) }
                 var shown: String? = null
                 var until = 0L
                 while (open) {
@@ -44,11 +43,13 @@ class SoundLabels(assets: AssetManager, private val onSound: (String?) -> Unit) 
                         fill += n
                         i += n
                         if (fill < WINDOW) continue
-                        net.run(window, scores)
+                        val scores = OnnxTensor.createTensor(env, FloatBuffer.wrap(window), longArrayOf(WINDOW.toLong())).use { t ->
+                            net.run(mapOf(input to t)).use { r -> (r[0] as OnnxTensor).floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } } }
+                        }
                         window.copyInto(window, 0, WINDOW / 2, WINDOW)
                         fill = WINDOW / 2
                         val now = System.nanoTime() / 1_000_000
-                        val found = choice.pick(scores[0])
+                        val found = choice.pick(scores)
                         if (found != null) until = now + SHOW_MS
                         val show = found ?: shown.takeIf { now < until }
                         if (show != shown && open) { shown = show; onSound(show) }

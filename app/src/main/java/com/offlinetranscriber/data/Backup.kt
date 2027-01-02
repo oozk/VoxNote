@@ -9,8 +9,6 @@ import com.offlinetranscriber.vocab.ParsedKeyword
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
-import java.nio.ByteBuffer
-import java.util.Base64
 
 /**
  * Everything the user taught the app, in one file: keywords, categories, replacements, names to warn for and,
@@ -37,9 +35,7 @@ class Backup(private val vocabulary: VocabularyRepository, private val voices: V
             JSONObject().put("find", it.find).put("replace", it.replace).put("wholeWord", it.wholeWord).put("matchCase", it.matchCase).put("enabled", it.enabled)
         }))
         o.put("alertNames", JSONArray(settings.current().alertNames))
-        if (withVoices) o.put("voices", JSONArray(voices.list().map { v ->
-            JSONObject().put("name", v.name).put("prints", JSONArray(v.prints.map { p -> Base64.getEncoder().encodeToString(ByteBuffer.allocate(p.size * 4).apply { p.forEach(::putFloat) }.array()) }))
-        }))
+        if (withVoices) o.put("voices", VoiceFile.toJson(voices.list()))
         return o.toString(1)
     }
 
@@ -52,7 +48,7 @@ class Backup(private val vocabulary: VocabularyRepository, private val voices: V
         val have = vocabulary.replacements.first().mapTo(HashSet()) { it.find.lowercase() to it.matchCase }
         val rules = b.replacements.filter { it.find.isNotBlank() && have.add(it.find.lowercase() to it.matchCase) }
         rules.forEach { vocabulary.addReplacement(it) }
-        val people = voices.restore(b.voices)
+        val people = voices.restore(b.voices).let { it.added + it.completed }
         settings.update { s -> s.copy(alertNames = s.alertNames + b.alertNames.filter { n -> n.isNotBlank() && s.alertNames.none { it.equals(n, true) } }) }
         return Restored(words.added, words.merged, rules.size, people)
     }
@@ -76,9 +72,7 @@ class Backup(private val vocabulary: VocabularyRepository, private val voices: V
                 o.optJSONArray("categories").strings(),
                 objects("replacements").map { WordReplacementEntity(find = it.getString("find"), replace = it.getString("replace"), wholeWord = it.optBoolean("wholeWord", true), matchCase = it.optBoolean("matchCase"), enabled = it.optBoolean("enabled", true)) },
                 o.optJSONArray("alertNames").strings(),
-                objects("voices").map { v ->
-                    KnownVoice(0, v.getString("name"), v.getJSONArray("prints").strings().map { s -> val b = ByteBuffer.wrap(Base64.getDecoder().decode(s)).asFloatBuffer(); FloatArray(b.remaining()).also { b.get(it) } })
-                }.filter { it.name.isNotBlank() && it.prints.isNotEmpty() && it.prints.all { p -> p.isNotEmpty() && p.size == it.prints[0].size } },
+                VoiceFile.fromJson(o.optJSONArray("voices")),
             )
         }
     }

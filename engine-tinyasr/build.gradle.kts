@@ -1,5 +1,6 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 
 plugins {
     id("com.android.library")
@@ -14,7 +15,7 @@ android {
 
     defaultConfig {
         minSdk = 26
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += (findProperty("voxnote.abis") as String).split(",") }
         externalNativeBuild {
             cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release") }
         }
@@ -64,8 +65,8 @@ abstract class FetchTinyAsrModels : DefaultTask() {
                 if (got != sha) { tmp.delete(); throw GradleException("$name: SHA-256 is $got, expected $sha") }
                 if (!tmp.renameTo(f)) throw GradleException("Could not save $f")
             }
-            // not ".gz": the Android packager unpacks and renames assets with that extension
-            f.copyTo(out.resolve(name.removeSuffix(".gz") + ".gzip"))
+            // unpacked: the app reads them where they are in the APK, so each is on the phone once
+            GZIPInputStream(f.inputStream().buffered()).use { i -> out.resolve(name.removeSuffix(".gz")).outputStream().use { i.copyTo(it) } }
         }
     }
 }

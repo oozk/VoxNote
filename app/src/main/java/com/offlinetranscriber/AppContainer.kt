@@ -24,7 +24,7 @@ class AppContainer(val context: Context) {
     val storage = AppStorage(context)
     val settings = SettingsRepository(db.settings())
     /** TinyASR: the language packs in the APK plus imported ones, and the models in memory. */
-    val tinyPacks = TinyPackStore(File(context.filesDir, "tinyasr"), { context.assets.list("tinyasr").orEmpty().toList() }, { context.assets.open("tinyasr/$it") })
+    val tinyPacks = TinyPackStore(File(context.filesDir, "tinyasr"), { context.assets.list("tinyasr").orEmpty().toList() }, ::inApk, { context.assets.open("tinyasr/$it") })
     val tiny = TinyAsrRuntime(tinyPacks)
     val engines = EngineManager(context, tiny) { myLanguages() }
     val vocabulary = VocabularyRepository(db)
@@ -51,6 +51,18 @@ class AppContainer(val context: Context) {
         return (phone + listOfNotNull(tinyPacks.resolve("en"))).distinct().ifEmpty { tinyPacks.languages().take(1) }
     }
 
+    /** Where a model is within the APK, which holds it as it is: "file|first byte|length". */
+    private fun inApk(name: String): String? = runCatching {
+        context.assets.openFd("tinyasr/$name").use { f ->
+            val apk = java.nio.file.Files.readSymbolicLink(java.nio.file.Paths.get("/proc/self/fd/${f.parcelFileDescriptor.fd}")).toString()
+            "$apk|${f.startOffset}|${f.length}".takeIf { f.length > 0 && File(apk).let { a -> a.canRead() && a.length() >= f.startOffset + f.length } }
+        }
+    }.getOrNull()
+
+    /** Android slows the phone down or soon will: leave out what can wait. */
+    fun tooWarm(): Boolean = android.os.Build.VERSION.SDK_INT >= 29 &&
+        (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.let { it.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE } == true
+
     /** After a language pack was added or removed. */
     suspend fun languagesChanged() = models.ensureBuiltIn(tinyPacks.languages().map { TinyLang.base(it) }.distinct())
 
@@ -59,7 +71,7 @@ class AppContainer(val context: Context) {
         vocabulary.ensureBuiltInCategories()
         languagesChanged()
         transcriptions.markInterrupted(processStartMs)
-        withContext(Dispatchers.IO) { storage.cleanupTemp(transcriptions.workFilesToKeep(), processStartMs) }
+        withContext(Dispatchers.IO) { tinyPacks.tidy(); storage.cleanupTemp(transcriptions.workFilesToKeep(), processStartMs) }
     }
 
     /** "Delete all application data": recordings, transcripts, models, vocabulary and settings. */

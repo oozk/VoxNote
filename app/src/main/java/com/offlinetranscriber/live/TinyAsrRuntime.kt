@@ -38,11 +38,11 @@ class TinyAsrRuntime(val packs: TinyPackStore) {
 
     fun acquire(language: String): Lease {
         TinyAsrNative.ensureLoaded()
-        val file = packs.fileFor(language)
+        val file = packs.pathFor(language)
         val vad = packs.vad
         return lock.withLock {
-            val m = loaded.firstOrNull { it.path == file.path }
-                ?: Loaded(file.path, TinyAsrNative.nativeLoad(file.path, vad.path, threads)).also { loaded.add(it) }
+            val m = loaded.firstOrNull { it.path == file }
+                ?: Loaded(file, TinyAsrNative.nativeLoad(file, vad, threads)).also { loaded.add(it) }
             m.users++
             m.lastUse = ++clock
             Lease(m, m.handle, language)
@@ -70,7 +70,7 @@ class TinyAsrRuntime(val packs: TinyPackStore) {
     /** Which of [candidates] is spoken in 16 kHz audio (its first 30 s of speech). */
     fun detect(pcm: FloatArray, candidates: List<String>): Detection = lidLock.withLock {
         TinyAsrNative.ensureLoaded()
-        if (lid == 0L) lid = TinyAsrNative.nativeLidLoad(packs.lid.path, packs.vad.path)
+        if (lid == 0L) lid = TinyAsrNative.nativeLidLoad(packs.lid, packs.vad)
         val (speech, lang, p) = TinyAsrNative.nativeLidDetect(lid, pcm, candidates.joinToString(",")).split('\t')
         Detection(speech.toFloat(), lang.ifEmpty { null }, p.toFloat())
     }

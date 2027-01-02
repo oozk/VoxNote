@@ -119,8 +119,8 @@ fun TranscriptScreen(id: Long, find: String = "") {
             IconButton(onClick = {
                 val several = segments.mapNotNull { it.speaker }.distinct().size > 1
                 copyToClipboard(ctx, segments.mapIndexed { i, s ->
-                    val who = s.speaker?.takeIf { several && it != segments.getOrNull(i - 1)?.speaker }
-                    if (who == null) s.text else "${t?.speakerName(who)}: ${s.text}"
+                    val who = t?.speakerLabel(s)?.takeIf { several && it != segments.getOrNull(i - 1)?.let(t::speakerLabel) }
+                    if (who == null) s.text else "$who: ${s.text}"
                 }.joinToString("\n\n"))
                 scope.launch { app.snackbar.showSnackbar("Copied to clipboard") }
             }) { Icon(Icons.Filled.ContentCopy, "Copy all") }
@@ -187,8 +187,8 @@ fun TranscriptScreen(id: Long, find: String = "") {
             }
             itemsIndexed(segments, key = { _, it -> it.id }) { i, seg ->
                 val active = player.positionMs in seg.startMs until seg.endMs && player.playing
-                if (seg.speaker != null && seg.speaker != segments.getOrNull(i - 1)?.speaker) {
-                    SpeakerLabel(t.speakerName(seg.speaker) ?: "", seg.speaker) { speakerMenu = seg }
+                if (seg.speaker != null && t.speakerLabel(seg) != segments.getOrNull(i - 1)?.let(t::speakerLabel)) {
+                    SpeakerLabel(t.speakerLabel(seg) ?: "", seg.speaker) { speakerMenu = seg }
                 }
                 SegmentRow(seg, query, pendingBySegment[seg.id].orEmpty(), showTimestamps && (settings?.timestamps != false), active,
                     uncertain = settings?.highlightUncertain != false && (seg.confidence ?: 1f) < UNCERTAIN,

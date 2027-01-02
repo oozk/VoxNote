@@ -20,6 +20,8 @@ class UpgradeTest {
 
     @Test fun from22() = upgrade(3)
 
+    @Test fun from23() = upgrade(4)
+
     private fun upgrade(version: Int) {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val name = "offline_transcriber.db"
@@ -47,7 +49,7 @@ class UpgradeTest {
             assertEquals("40", db.settings().all().single().value)
             assertEquals("ACME", db.replacements().enabled().single().replace)
             val voices = VoiceRepository(db.voices())
-            if (version >= 3) { assertEquals("Jack", voices.list().single().name); voices.forget(voices.list().single().id) }
+            if (version >= 3) { assertEquals("Jack", voices.list().single().name); assertEquals(true, voices.list().single().named); voices.forget(voices.list().single().id) }
             val print = FloatArray(4) { if (it == 1) 1f else 0f }
             val id = voices.remember("Anna", print)
             assertEquals(id, voices.remember("anna", FloatArray(4) { if (it == 2) 1f else 0f }))

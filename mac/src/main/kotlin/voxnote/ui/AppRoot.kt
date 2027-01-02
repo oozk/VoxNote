@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
@@ -60,6 +61,7 @@ val MainDestinations = listOf(
     Dest("live", "Live", Icons.Filled.Mic),
     Dest("vocabulary", "Vocabulary", Icons.Filled.Spellcheck),
     Dest("history", "History", Icons.Filled.History),
+    Dest("people", "People", Icons.Filled.Groups),
     Dest("transcribe", "Files", Icons.Filled.AudioFile),
     Dest("models", "Languages", Icons.Filled.Translate),
     Dest("settings", "Settings", Icons.Filled.Settings),
@@ -110,6 +112,7 @@ fun AppRoot(appVm: AppViewModel) {
                     }
                     composable("models") { ModelsScreen() }
                     composable("history") { HistoryScreen() }
+                    composable("people") { PeopleScreen() }
                     composable("settings") { SettingsScreen() }
                     composable("legal") { LegalScreen(Legal.mac) }
                     composable("transcript/{id}?find={find}", arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("find") { type = NavType.StringType; defaultValue = "" })) {

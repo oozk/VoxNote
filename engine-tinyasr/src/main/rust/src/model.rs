@@ -21,10 +21,41 @@ use crate::kernels::{Linear, Packed, Quant, QuantF, Weight, exp, gemm_attn_qk, g
 
 // ---------------------------------------------------------------------------------------------- weights
 
+/// VoxNote: opens `path`, or the part of a file given as "path|first byte|length", such as a file that is stored as it is
+/// in an APK. Returns the file, at the first byte, with that position and the length.
+#[cfg(feature = "std")]
+pub(crate) fn open_part(path: &std::path::Path) -> std::io::Result<(std::fs::File, u64, u64)> {
+    use std::io::{Seek, SeekFrom};
+    if let Some(s) = path.to_str() {
+        let mut it = s.rsplitn(3, '|');
+        if let (Some(Ok(len)), Some(Ok(base)), Some(p)) = (it.next().map(str::parse::<u64>), it.next().map(str::parse::<u64>), it.next()) {
+            let mut f = std::fs::File::open(p)?;
+            if base.checked_add(len).map_or(true, |end| f.metadata().map_or(true, |m| end > m.len())) {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            f.seek(SeekFrom::Start(base))?;
+            return Ok((f, base, len));
+        }
+    }
+    let f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    Ok((f, 0, len))
+}
+
+/// VoxNote: all bytes of what [`open_part`] finds.
+#[cfg(feature = "std")]
+pub(crate) fn read_part(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let (mut f, _, len) = open_part(path)?;
+    let mut b = vec![0u8; len as usize];
+    f.read_exact(&mut b)?;
+    Ok(b)
+}
+
 enum Source<'a> {
     Bytes(&'a [u8]),
     #[cfg(feature = "std")]
-    File(std::fs::File),
+    File(std::fs::File, u64),
 }
 
 impl<'a> Source<'a> {
@@ -36,9 +67,9 @@ impl<'a> Source<'a> {
                 Ok(Cow::Borrowed(b.get(s..e).ok_or(TRUNCATED)?))
             }
             #[cfg(feature = "std")]
-            Source::File(f) => {
+            Source::File(f, base) => {
                 use std::io::{Read, Seek, SeekFrom};
-                f.seek(SeekFrom::Start(off)).map_err(|_| TRUNCATED)?;
+                f.seek(SeekFrom::Start(*base + off)).map_err(|_| TRUNCATED)?;
                 let mut buf = vec![0u8; len];
                 f.read_exact(&mut buf).map_err(|_| TRUNCATED)?;
                 Ok(Cow::Owned(buf))
@@ -172,7 +203,7 @@ const SETTING: &str = "model file: a setting is missing or out of range (corrupt
 enum Cursor<'a> {
     Bytes(&'a [u8], usize),
     #[cfg(feature = "std")]
-    File(std::io::BufReader<std::fs::File>, u64, u64),
+    File(std::io::BufReader<std::fs::File>, u64, u64, u64),
 }
 
 impl<'a> Cursor<'a> {
@@ -180,7 +211,7 @@ impl<'a> Cursor<'a> {
         match self {
             Cursor::Bytes(_, p) => *p as u64,
             #[cfg(feature = "std")]
-            Cursor::File(_, p, _) => *p,
+            Cursor::File(_, p, _, _) => *p,
         }
     }
     fn read_exact(&mut self, dst: &mut [u8]) -> R<()> {
@@ -192,7 +223,7 @@ impl<'a> Cursor<'a> {
                 Ok(())
             }
             #[cfg(feature = "std")]
-            Cursor::File(r, p, len) => {
+            Cursor::File(r, p, len, _) => {
                 use std::io::Read;
                 let end = p.checked_add(dst.len() as u64).ok_or(TRUNCATED)?;
                 if end > *len {
@@ -215,7 +246,7 @@ impl<'a> Cursor<'a> {
                 *p = end;
             }
             #[cfg(feature = "std")]
-            Cursor::File(r, p, len) => {
+            Cursor::File(r, p, len, _) => {
                 let end = p.checked_add(n as u64).ok_or(TRUNCATED)?;
                 if end > *len {
                     return Err(TRUNCATED);
@@ -263,7 +294,7 @@ impl<'a> Cursor<'a> {
         match self {
             Cursor::Bytes(b, _) => Source::Bytes(b),
             #[cfg(feature = "std")]
-            Cursor::File(r, _, _) => Source::File(r.into_inner()),
+            Cursor::File(r, _, _, base) => Source::File(r.into_inner(), base),
         }
     }
 }
@@ -279,9 +310,8 @@ impl<'a> Tensors<'a> {
 
     #[cfg(feature = "std")]
     #[cold]
-    pub fn parse_file(file: std::fs::File) -> R<Tensors<'static>> {
-        let len = file.metadata().map_err(|_| "model file: cannot stat")?.len();
-        Tensors::parse_cursor(Cursor::File(std::io::BufReader::with_capacity(64 * 1024, file), 0, len))
+    pub fn parse_file(file: std::fs::File, base: u64, len: u64) -> R<Tensors<'static>> {
+        Tensors::parse_cursor(Cursor::File(std::io::BufReader::with_capacity(64 * 1024, file), 0, len, base))
     }
 
     #[cold]
@@ -1497,8 +1527,8 @@ impl Model {
     #[cfg(feature = "std")]
     #[cold]
     pub fn from_file(path: &std::path::Path) -> Result<Model, &'static str> {
-        let file = std::fs::File::open(path).map_err(|_| "model file: cannot open")?;
-        Self::from_tensors(Tensors::parse_file(file)?)
+        let (file, base, len) = open_part(path).map_err(|_| "model file: cannot open")?;
+        Self::from_tensors(Tensors::parse_file(file, base, len)?)
     }
 
     #[cold]

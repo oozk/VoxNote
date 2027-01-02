@@ -3,6 +3,7 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
 
 // VoxNote for macOS 12 (Monterey) and newer. A build of its own, so that the Android app does not depend on it.
@@ -25,12 +26,12 @@ val isArm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
 val shared = listOf("vocab/**", "export/**", "util/Format.kt", "util/Languages.kt",
     "audio/ChunkPlanner.kt", "audio/EnergyEndpointer.kt", "audio/Resampler.kt", "audio/Wav.kt", "audio/PcmSource.kt",
     "data/Backup.kt", "data/Daos.kt", "data/Entities.kt", "data/LivePlan.kt", "data/Settings.kt", "data/TranscriptionRepository.kt",
-    "data/VocabularyRepository.kt", "data/VoiceRepository.kt", "engine/SpeechEngine.kt",
-    "live/ActiveTerms.kt", "live/LiveController.kt", "live/LiveEvents.kt", "live/LiveTranscriber.kt", "live/NameAlert.kt", "live/SoundLabels.kt",
+    "data/VocabularyRepository.kt", "data/VoiceFile.kt", "data/VoiceRepository.kt", "engine/SpeechEngine.kt",
+    "live/ActiveTerms.kt", "live/LiveController.kt", "live/LiveEvents.kt", "live/LiveTranscriber.kt", "live/SecondLook.kt", "live/NameAlert.kt", "live/SoundLabels.kt",
     "live/SpeakerTracker.kt", "live/SpeakerTurns.kt", "live/TinyAsrEngine.kt", "live/TinyAsrRuntime.kt", "live/TinyLiveBackend.kt",
     "live/TinyPacks.kt", "live/VoiceEncoder.kt", "live/Voices.kt",
     "transcription/ChunkedTranscriber.kt", "transcription/SpeakerAssignment.kt", "transcription/TranscriptionRunner.kt",
-    "ui/Components.kt", "ui/HistoryScreen.kt", "ui/LegalScreen.kt", "ui/LiveScreen.kt", "ui/TranscribeScreen.kt", "ui/TranscriptScreen.kt", "ui/VocabularyScreen.kt", "ui/theme/Theme.kt")
+    "ui/Components.kt", "ui/HistoryScreen.kt", "ui/LegalScreen.kt", "ui/LiveScreen.kt", "ui/PeopleScreen.kt", "ui/TranscribeScreen.kt", "ui/TranscriptScreen.kt", "ui/VocabularyScreen.kt", "ui/theme/Theme.kt")
 
 /** What the screens say on a phone, and what they say on a Mac. The build fails when a text is no longer there. */
 val wording = listOf(
@@ -38,10 +39,11 @@ val wording = listOf(
     "nothing leaves this phone" to "nothing leaves this Mac",
     "because this phone could not keep up" to "because this Mac could not keep up",
     "seconds missing: this phone could not keep up" to "seconds missing: this Mac could not keep up",
-    "description of the voice on this phone" to "description of the voice on this Mac",
+    "Saves a voiceprint on this phone" to "Saves a voiceprint on this Mac",
     "Runs on this phone's processor" to "Runs on this Mac's processor",
     "you can leave the app while it works" to "you can use other apps while it works",
     "Save to phone" to "Save…",
+    "tapping a label such as Speaker 1" to "clicking a label such as Speaker 1",
     "Tap your reply to show it" to "Click your reply to show it",
     "Tap Resume to see it" to "Click Resume to see it",
     "Tap Resume to continue" to "Click Resume to continue",
@@ -119,7 +121,7 @@ abstract class FetchModels : DefaultTask() {
                 check(sha256(tmp) == sha) { "$name does not have the expected SHA-256" }
                 check(tmp.renameTo(f)) { "Could not save $f" }
             }
-            f.copyTo(out.resolve(name.removeSuffix(".gz") + ".gzip"))
+            GZIPInputStream(f.inputStream().buffered()).use { i -> out.resolve(name.removeSuffix(".gz")).outputStream().use { i.copyTo(it) } }
         }
     }
 }
@@ -144,7 +146,7 @@ val nativeLibrary = tasks.register<Exec>("nativeLibrary") {
 val appFiles = tasks.register<Sync>("appFiles") {
     into(layout.buildDirectory.dir("appFiles"))
     into("common/assets/tinyasr") { from(fetchModels) }
-    into("common/assets") { from("assets"); from("../app/src/main/assets") { include("sounds/*.txt", "speakers/**") } }
+    into("common/assets") { from("../app/src/main/assets") { include("sounds/**", "speakers/**") } }
     into(if (isMac) "macos" else "linux") { from(nativeLibrary) }
 }
 
@@ -159,10 +161,25 @@ val slimOnnx = tasks.register<Jar>("slimOnnx") {
     includeEmptyDirs = false
 }
 
+/** The icon library has thousands of icons (38 MB). This keeps the ones that the screens use. */
+val icons = configurations.create("icons") { isTransitive = false }
+val slimIcons = tasks.register<Jar>("slimIcons") {
+    archiveBaseName.set("icons-slim")
+    destinationDirectory.set(layout.buildDirectory.dir("slim"))
+    val sources = files(sharedCode, fileTree("src/main/kotlin"))
+    inputs.files(sources)
+    from(provider { zipTree(icons.singleFile) })
+    val used by lazy { sources.asFileTree.filter { it.extension == "kt" }.flatMap { f -> Regex("""Icons\.((?:AutoMirrored\.)?\w+)\.(\w+)""").findAll(f.readText()).map { it.groupValues[1].replace('.', '/').lowercase() + "/" + it.groupValues[2] + "Kt.class" } }.toSet() }
+    include { it.isDirectory || it.path.endsWith(".kotlin_module") || used.any { u -> it.path.endsWith("/icons/$u") } }
+    includeEmptyDirs = false
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    implementation(compose.materialIconsExtended)
+    implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
+    icons("org.jetbrains.compose.material:material-icons-extended-desktop:1.7.3")
+    implementation(files(slimIcons))
     implementation("org.jetbrains.androidx.navigation:navigation-compose:2.8.0-alpha10")
     implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.8.4")

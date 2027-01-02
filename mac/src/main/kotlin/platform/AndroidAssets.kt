@@ -9,8 +9,8 @@ import java.io.InputStream
 
 /** The files that come with the app. */
 class AssetManager(private val dir: File) {
-    // the sound model in the format of the library that runs it here
-    private fun file(name: String) = File(dir, name.replace("yamnet.tflite", "yamnet.onnx"))
+    private fun file(name: String) = File(dir, name)
+    fun path(name: String): String = file(name).path
     fun open(name: String): InputStream = file(name).inputStream()
     fun list(path: String): Array<String>? = file(path).list()
     fun openFd(name: String) = AssetFileDescriptor(file(name))

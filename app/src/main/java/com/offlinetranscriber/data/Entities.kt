@@ -116,6 +116,9 @@ data class TranscriptionEntity(
     }.toMap()
 
     fun speakerName(id: Int?): String? = id?.let { speakerNameMap()[it] ?: "Speaker $it" }
+
+    /** Who says [s]: "Anna", or "Anna and Ben at once". */
+    fun speakerLabel(s: SegmentEntity): String? = speakerName(s.speaker)?.let { com.offlinetranscriber.live.together(it, speakerName(s.alsoSpeaker)) }
 }
 
 @Entity(
@@ -137,7 +140,9 @@ data class SegmentEntity(
     val confidence: Float? = null,
     /** 1-based speaker number (null = no speaker labels). */
     val speaker: Int? = null,
-    /** The user changed [text], so the app never writes over it. */
+    /** Number of a second speaker when two people spoke at once. */
+    val alsoSpeaker: Int? = null,
+    /** The user changed [text] or the speaker, so the app never writes over it. */
     @ColumnInfo(defaultValue = "0") val edited: Boolean = false,
 )
 
@@ -200,7 +205,7 @@ data class ModeEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** A person whose voice the user named. [prints] are numbers that describe the voice (little-endian floats, [size] each), not sound. */
+/** A person in the voice register. [prints] are numbers that describe the voice (little-endian floats, [size] each), not sound. */
 @Entity(tableName = "voices")
 class VoiceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -208,5 +213,15 @@ class VoiceEntity(
     val prints: ByteArray,
     val size: Int,
     val createdAt: Long = System.currentTimeMillis(),
+    /** When it was heard last. */
     val updatedAt: Long = System.currentTimeMillis(),
+    /** False: the app kept this voice by itself and [name] is only a label. */
+    @ColumnInfo(defaultValue = "1") val named: Boolean = true,
+    /** Prints that were taken for this person and were somebody else. */
+    val notPrints: ByteArray? = null,
+    /** Seconds of speech and number of conversations it was learned from. */
+    @ColumnInfo(defaultValue = "0") val seconds: Int = 0,
+    @ColumnInfo(defaultValue = "0") val conversations: Int = 0,
+    /** Title of the text in which it was heard last. */
+    val heardIn: String? = null,
 )

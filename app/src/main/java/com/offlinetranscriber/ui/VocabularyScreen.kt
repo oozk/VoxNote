@@ -442,8 +442,8 @@ private fun ExportVocabularyDialog(total: Int, onDismiss: () -> Unit) {
                         androidx.compose.material3.RadioButton(kind == v, { kind = v }); Text(label)
                     }
                 }
-                if (kind == "json" && voices.isNotEmpty()) LabeledSwitch("Include ${voices.size} named voices", "A description of each voice, not sound. Leave it out when you give the file to somebody else.", withVoices, { withVoices = it })
-                Text(if (kind == "json") "To restore it, use Import on this screen." else "Replacements and voices are not included.", style = MaterialTheme.typography.bodySmall)
+                if (kind == "json" && voices.isNotEmpty()) LabeledSwitch("Include the ${voices.size} people of the voice register", "Voiceprints, not sound. Leave it out when you give the file to somebody else.", withVoices, { withVoices = it })
+                Text(if (kind == "json") "To restore it, use Import on this screen." else "Replacements and people are not included.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

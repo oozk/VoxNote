@@ -1,5 +1,8 @@
 package com.offlinetranscriber.live
 
+import android.content.res.AssetManager
+import java.io.FileInputStream
+import java.nio.channels.FileChannel
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -145,4 +148,12 @@ class Fbank {
         private const val HOP = 160
         private const val FFT = 512
     }
+}
+
+/** A model that comes with the app, read where it is stored. */
+internal fun AssetManager.model(name: String): ByteBuffer = runCatching {
+    openFd(name).use { f -> FileInputStream(f.fileDescriptor).channel.map(FileChannel.MapMode.READ_ONLY, f.startOffset, f.declaredLength) as ByteBuffer }
+}.getOrElse {
+    val b = open(name).use { it.readBytes() }
+    ByteBuffer.allocateDirect(b.size).apply { put(b); rewind() }
 }

@@ -11,6 +11,7 @@
 #endif
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -73,13 +74,17 @@ std::vector<float> floats(JNIEnv *env, jfloatArray a) {
     return v;
 }
 
+// [path], or a part of a file as "path|first byte|length" (see open_part in rust/src/model.rs)
 std::vector<uint8_t> readFile(const std::string &path) {
     std::vector<uint8_t> v;
-    FILE *f = fopen(path.c_str(), "rb");
+    long base = 0, n = -1;
+    std::string name = path;
+    const size_t b = path.rfind('|'), a = b == std::string::npos || b == 0 ? std::string::npos : path.rfind('|', b - 1);
+    if (a != std::string::npos) { name = path.substr(0, a); base = atol(path.c_str() + a + 1); n = atol(path.c_str() + b + 1); }
+    FILE *f = fopen(name.c_str(), "rb");
     if (!f) return v;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    if (n < 0) { fseek(f, 0, SEEK_END); n = ftell(f); }
+    fseek(f, base, SEEK_SET);
     if (n > 0) { v.resize(size_t(n)); if (fread(v.data(), 1, v.size(), f) != v.size()) v.clear(); }
     fclose(f);
     return v;

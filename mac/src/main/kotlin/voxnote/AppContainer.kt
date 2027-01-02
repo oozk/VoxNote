@@ -28,7 +28,7 @@ class AppContainer(val context: Context) {
     val db: AppDatabase = AppDatabase.create(context)
     val storage = AppStorage(context)
     val settings = SettingsRepository(db.settings())
-    val tinyPacks = TinyPackStore(File(context.filesDir, "tinyasr"), { context.assets.list("tinyasr").orEmpty().toList() }, { context.assets.open("tinyasr/$it") })
+    val tinyPacks = TinyPackStore(File(context.filesDir, "tinyasr"), { context.assets.list("tinyasr").orEmpty().toList() }, { context.assets.path("tinyasr/$it") }, { context.assets.open("tinyasr/$it") })
     val tiny = TinyAsrRuntime(tinyPacks)
     val engines = EngineManager(tiny) { myLanguages() }
     val vocabulary = VocabularyRepository(db)
@@ -48,13 +48,16 @@ class AppContainer(val context: Context) {
         return (systemLanguages.mapNotNull { tinyPacks.resolve(it) } + listOfNotNull(tinyPacks.resolve("en"))).distinct().ifEmpty { tinyPacks.languages().take(1) }
     }
 
+    /** macOS looks after that by itself. */
+    fun tooWarm() = false
+
     suspend fun languagesChanged() = models.ensureBuiltIn(tinyPacks.languages().map { TinyLang.base(it) }.distinct())
 
     suspend fun startup() {
         vocabulary.ensureBuiltInCategories()
         languagesChanged()
         transcriptions.markInterrupted(startMs)
-        withContext(Dispatchers.IO) { storage.cleanupTemp(transcriptions.workFilesToKeep(), startMs) }
+        withContext(Dispatchers.IO) { tinyPacks.tidy(); storage.cleanupTemp(transcriptions.workFilesToKeep(), startMs) }
     }
 
     /** "Delete all app data": texts, audio, languages, vocabulary, voices and settings. */

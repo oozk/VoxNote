@@ -98,10 +98,46 @@ class LiveControllerTest {
         assertFalse(live.text.value.isEmpty)
     }
 
-    private fun play(x: FloatArray, seconds: Int) {
+    private fun play(x: FloatArray, seconds: Int, pause: Long = 8) {
         waitFor("ready") { live.text.value.ready }
-        for (i in 0 until minOf(x.size, seconds * 16_000) step 1600) { live.feed(x.copyOfRange(i, minOf(i + 1600, x.size))); Thread.sleep(8) }
-        repeat(25) { live.feed(FloatArray(1600)); Thread.sleep(8) }
+        for (i in 0 until minOf(x.size, seconds * 16_000) step 1600) { live.feed(x.copyOfRange(i, minOf(i + 1600, x.size))); Thread.sleep(pause) }
+        repeat(25) { live.feed(FloatArray(1600)); Thread.sleep(pause) }
+    }
+
+    @Test fun somebodyWithoutANameIsRecognisedAndNamedLater() {
+        // softly recorded, and short: played louder and more than once, and not too fast for the recogniser
+        val other = wav("fleurs_nl.wav").let { w -> FloatArray(w.size) { w[it] * 30 } }
+        runBlocking { c.settings.update { it.copy(myLanguages = listOf("nl")) }; assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        play(other, 30, 25)
+        play(other, 30, 25)
+        play(other, 30, 25)
+        waitFor("a voice") { live.text.value.paragraphs.any { it.speaker == 1 } }
+        runBlocking { live.end() }
+        val kept = runBlocking { c.voices.list() }.single()
+        assertEquals(false to "Voice ${kept.id}", kept.named to kept.name)
+        assertEquals(runBlocking { history() }.single().title, kept.about.heardIn)
+        assertTrue("its own conversation shows a number", live.text.value.names.isEmpty())
+
+        runBlocking { live.clear(); assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        play(other, 30, 25)
+        waitFor("the voice is recognised") { live.text.value.names == mapOf(1 to kept.name) }
+        runBlocking { live.end() }
+        assertEquals(kept.name, runBlocking { history() }.maxByOrNull { it.id }!!.speakerName(1))
+        assertEquals(2, runBlocking { c.voices.list() }.single().about.conversations)
+        // the name also goes to the saved text, without touching what was typed there by hand
+        runBlocking { live.renameKnown(kept.id, "Els") }
+        waitFor("name on screen") { live.text.value.names == mapOf(1 to "Els") }
+        assertEquals("Els", runBlocking { history() }.maxByOrNull { it.id }!!.speakerName(1))
+
+        // not this person after all: the register remembers that too
+        runBlocking { live.nameSpeaker(1, "", remember = true) }
+        assertTrue(live.text.value.names.isEmpty())
+        assertEquals(1, runBlocking { c.voices.list() }.single().not.size)
+        runBlocking { c.settings.update { it.copy(keepVoices = false) }; live.clear(); assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        play(other, 30, 25)
+        runBlocking { live.end() }
+        assertTrue("not called Els again", live.text.value.names.isEmpty())
+        assertEquals("and not kept, because that is switched off", 1, runBlocking { c.voices.list() }.size)
     }
 
     @Test fun namedVoicesAreRecognisedInTheNextConversation() {
@@ -132,8 +168,10 @@ class LiveControllerTest {
         assertEquals("numbers start again, and Els was not to be remembered", 2, live.text.value.names.keys.single())
         assertEquals("Jack", runBlocking { history() }.maxByOrNull { it.id }!!.speakerName(2))
 
-        runBlocking { c.voices.forget(c.voices.list().single().id) }
-        assertTrue(runBlocking { c.voices.list() }.isEmpty())
+        val anna = runBlocking { c.voices.list() }
+        assertEquals("both conversations count, and too little of Els was heard to keep", listOf(true to 2), anna.map { it.named to it.about.conversations })
+        runBlocking { c.voices.list().forEach { c.voices.forget(it.id) } }
+        waitFor("forgotten on screen") { live.knownAs(2) == null && live.knownAs(1) == null }
         // the same person under two numbers
         runBlocking { live.sameSpeaker(2, 1) }
         assertEquals(1, live.text.value.paragraphs.mapNotNull { it.speaker }.distinct().size)

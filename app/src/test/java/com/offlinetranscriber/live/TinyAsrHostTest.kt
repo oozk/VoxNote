@@ -26,7 +26,7 @@ class TinyAsrHostTest {
         val models = System.getProperty("tiny.models.path")
         assumeTrue(lib != null && models != null)
         TinyAsrNative.loadFrom(lib!!)
-        runtime = TinyAsrRuntime(TinyPackStore(tmp.newFolder(), { File(models!!).list()!!.toList() }, { File(models, it).inputStream() }))
+        runtime = TinyAsrRuntime(TinyPackStore(tmp.newFolder(), { File(models!!).list()!!.toList() }, { File(models, it).path }, { File(models, it).inputStream() }))
     }
 
     private fun clip(name: String) = WavPcmSource(File(javaClass.classLoader!!.getResource(name)!!.toURI())).use { it.read(0, it.sampleCount.toInt()) }
@@ -90,11 +90,38 @@ class TinyAsrHostTest {
         try { e.transcribe(clip("jfk.wav"), EngineOptions(language = "ja")); fail("Japanese is not bundled") } catch (x: Exception) { assertTrue(x.message!!.contains("Japanese")) }
     }
 
+    @Test fun readsModelsWhereTheyAreInTheApk() {
+        val models = File(System.getProperty("tiny.models.path")!!)
+        val apk = tmp.newFile("base.apk")
+        val at = HashMap<String, String>()
+        apk.outputStream().use { o ->
+            var n = 0L
+            for (name in listOf("tr-az.tzf", "silero_vad.onnx", "tinylid.bin")) {
+                o.write(ByteArray(4097) { 7 }); n += 4097
+                File(models, name).inputStream().use { it.copyTo(o) }
+                at[name] = "${apk.path}|$n|${File(models, name).length()}"
+                n += File(models, name).length()
+            }
+            o.write(ByteArray(999))
+        }
+        val dir = tmp.newFolder()
+        // what version 2.3 had unpacked
+        File(dir, "v82df8aa").mkdirs(); File(dir, "v82df8aa/tr-az.tzf").writeText("old")
+        val store = TinyPackStore(dir, { at.keys.toList() }, { at[it] }, { error("no copy is needed") })
+        store.tidy()
+        val r = TinyAsrRuntime(store)
+        r.acquire("tr").close()
+        assertEquals("nl", r.detect(clip("fleurs_nl.wav"), listOf("en", "nl", "tr")).language)
+        assertEquals("nothing is stored twice", 0L, dir.walk().filter { it.isFile }.sumOf { it.length() })
+        r.trim()
+        try { TinyAsrNative.nativeLoad("${apk.path}|5000|${apk.length()}", at.getValue("silero_vad.onnx"), 1); fail() } catch (_: IllegalStateException) {}
+    }
+
     @Test fun importsLanguagePacks() {
         val models = File(System.getProperty("tiny.models.path")!!)
-        val store = TinyPackStore(tmp.newFolder(), { listOf("silero_vad.onnx.gzip", "tinylid.bin.gzip") }, { File(models, it).inputStream() })
+        val store = TinyPackStore(tmp.newFolder(), { listOf("silero_vad.onnx", "tinylid.bin") }, { null }, { File(models, it).inputStream() })
         assertEquals(null, store.resolve("tr"))
-        val p = store.import("tr-az.tzf (1).gz", File(models, "tr-az.tzf.gzip").inputStream())
+        val p = store.import("tr-az.tzf (1).gz", java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { z -> File(models, "tr-az.tzf").inputStream().use { it.copyTo(z) } } }.toByteArray().inputStream())
         assertEquals(listOf("tr", "az"), p.languages)
         assertEquals("tr", store.resolve("tr-TR"))
         TinyAsrRuntime(store).acquire("tr").close()

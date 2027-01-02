@@ -213,6 +213,8 @@ class LiveTranscriberTest {
         waitFor("English sentence") { t.text.value.paragraphs.size == 1 }
         t.addTyped("Hello, 5 minutes please")
         waitFor("typed") { t.text.value.paragraphs.size == 2 }
+        waitFor("all heard") { t.waitingMs == 0L }
+        Thread.sleep(50)   // and looked at
         spoken = "nl"
         val r = t.say(4, 5, 6, 9).end()
         assertEquals(listOf("en1 en2 en3.", "Hello, 5 minutes please", "nl4 nl5 nl6."), r.paragraphs.map { it.text })

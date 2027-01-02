@@ -125,6 +125,9 @@ interface TranscriptionDao {
     @Query("SELECT * FROM transcriptions WHERE id = :id")
     suspend fun get(id: Long): TranscriptionEntity?
 
+    @Query("SELECT * FROM transcriptions WHERE speakerNames LIKE :pattern")
+    suspend fun withSpeakerName(pattern: String): List<TranscriptionEntity>
+
     @Query("SELECT * FROM transcriptions WHERE status IN (:statuses)")
     suspend fun withStatus(statuses: List<String>): List<TranscriptionEntity>
 
@@ -263,7 +266,7 @@ interface ModeDao {
 
 @Dao
 interface VoiceDao {
-    @Query("SELECT * FROM voices ORDER BY name COLLATE NOCASE")
+    @Query("SELECT * FROM voices ORDER BY named DESC, name COLLATE NOCASE, id")
     fun observeAll(): Flow<List<VoiceEntity>>
 
     @Query("SELECT * FROM voices")
@@ -272,9 +275,9 @@ interface VoiceDao {
     @Upsert
     suspend fun put(v: VoiceEntity): Long
 
-    @Query("UPDATE voices SET name = :name WHERE id = :id")
-    suspend fun rename(id: Long, name: String)
-
     @Query("DELETE FROM voices WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM voices WHERE named = 0 AND updatedAt < :before")
+    suspend fun deleteUnnamed(before: Long)
 }
