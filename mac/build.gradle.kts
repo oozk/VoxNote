@@ -30,7 +30,7 @@ val shared = listOf("vocab/**", "export/**", "util/Format.kt", "util/Languages.k
     "live/SpeakerTracker.kt", "live/SpeakerTurns.kt", "live/TinyAsrEngine.kt", "live/TinyAsrRuntime.kt", "live/TinyLiveBackend.kt",
     "live/TinyPacks.kt", "live/VoiceEncoder.kt", "live/Voices.kt",
     "transcription/ChunkedTranscriber.kt", "transcription/SpeakerAssignment.kt", "transcription/TranscriptionRunner.kt",
-    "ui/Components.kt", "ui/HistoryScreen.kt", "ui/LiveScreen.kt", "ui/TranscribeScreen.kt", "ui/TranscriptScreen.kt", "ui/VocabularyScreen.kt", "ui/theme/Theme.kt")
+    "ui/Components.kt", "ui/HistoryScreen.kt", "ui/LegalScreen.kt", "ui/LiveScreen.kt", "ui/TranscribeScreen.kt", "ui/TranscriptScreen.kt", "ui/VocabularyScreen.kt", "ui/theme/Theme.kt")
 
 /** What the screens say on a phone, and what they say on a Mac. The build fails when a text is no longer there. */
 val wording = listOf(
@@ -233,6 +233,8 @@ compose.desktop.application {
         packageName = "VoxNote"
         packageVersion = appVersion
         description = "Live speech to text, offline"
+        vendor = "Onur Ozkan"
+        copyright = "Copyright © 2026–2027 Onur Ozkan. All rights reserved."
         modules("java.instrument", "java.management", "java.net.http", "jdk.unsupported")
         appResourcesRootDir.set(layout.dir(appFiles.map { it.destinationDir }))
         macOS {

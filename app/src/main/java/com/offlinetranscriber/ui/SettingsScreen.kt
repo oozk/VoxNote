@@ -202,8 +202,7 @@ fun SettingsScreen() {
                     "No analytics, no ads, no accounts, no cloud backup.", icon = Icons.Outlined.Lock)
                 BigButton("Delete all app data", Icons.Filled.DeleteForever, { confirmWipe = true }, secondary = true)
             }
-            Text("VoxNote ${BuildConfig.VERSION_NAME} · ${c.tiny.version()} · ${c.engines.systemInfo()} · ${c.engines.secondEngineInfo()}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AboutCard(BuildConfig.VERSION_NAME, "${c.tiny.version()} · ${c.engines.systemInfo()} · ${c.engines.secondEngineInfo()}")
         }
     }
     if (confirmWipe) ConfirmDialog("Delete all app data?",

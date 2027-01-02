@@ -44,9 +44,14 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 * [docs/TESTING.md](docs/TESTING.md): automated tests and the airplane-mode checklist
 * [docs/FEATURE_SOURCES.md](docs/FEATURE_SOURCES.md): which ideas came from which open-source projects
 
-## Licences
+## Copyright and licences
 
-App code: yours. Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and hunspell dictionaries, see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model and LiteRT by Google, Apache 2.0. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
+Copyright © 2026–2027 Onur Ozkan. All rights reserved. Developer and owner of the intellectual property: Onur Ozkan. See [LICENSE](LICENSE).
+
+This covers VoxNote's own code, screens, texts and documentation. The parts below were made by others and keep their own licences; the app
+lists them under Settings › About VoxNote › Copyright and licences (`ui/LegalScreen.kt`, update it when a library or model is added).
+
+Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and hunspell dictionaries, see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model and LiteRT by Google, Apache 2.0. Voices: CAM++ from 3D-Speaker, Apache 2.0, run by ONNX Runtime, MIT. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
 `*/src/main/cpp/third_party/`). Models you download carry their own licences: Whisper is MIT,
 Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. Test audio:
 `app/src/test/resources/README.md`.

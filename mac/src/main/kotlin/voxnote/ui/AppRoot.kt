@@ -95,7 +95,7 @@ fun AppRoot(appVm: AppViewModel) {
             Row(Modifier.padding(padding).fillMaxSize()) {
                 NavigationRail {
                     MainDestinations.forEach { d ->
-                        NavigationRailItem(selected = currentRoute == d.route || currentRoute == "transcript" && d.route == "history",
+                        NavigationRailItem(selected = currentRoute == d.route || currentRoute == "transcript" && d.route == "history" || currentRoute == "legal" && d.route == "settings",
                             onClick = { appScope.goTop(d.route) }, icon = { Icon(d.icon, null) }, label = { Text(d.label, maxLines = 1) })
                     }
                 }
@@ -111,6 +111,7 @@ fun AppRoot(appVm: AppViewModel) {
                     composable("models") { ModelsScreen() }
                     composable("history") { HistoryScreen() }
                     composable("settings") { SettingsScreen() }
+                    composable("legal") { LegalScreen(Legal.mac) }
                     composable("transcript/{id}?find={find}", arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("find") { type = NavType.StringType; defaultValue = "" })) {
                         TranscriptScreen(it.arguments!!.getLong("id"), it.arguments?.getString("find").orEmpty())
                     }
