@@ -10,4 +10,4 @@ for (i, a) in apps.enumerated() {
   let icon = NSWorkspace.shared.icon(forFile: a); var x = 8
   for s in sizes { icon.draw(in: NSRect(x: x, y: h - 150 * (i + 1) + 11, width: s, height: s)); x += s + 12 }
 }
-try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+try! rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
