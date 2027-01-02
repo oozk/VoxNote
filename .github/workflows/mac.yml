@@ -1,0 +1,62 @@
+name: Mac app
+# Builds and tests VoxNote for macOS on real Macs, one with an Intel and one with an Apple chip.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["mac/**", "app/src/main/java/**", "app/src/test/**", "engine-tinyasr/**", ".github/workflows/mac.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, chip: intel }
+          - { runner: macos-15, chip: apple }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Tests
+        run: ./gradlew -p mac test --console=plain
+      - name: Package
+        run: ./gradlew -p mac packageDmg checkMinimum --console=plain
+      - name: The packaged app transcribes speech
+        run: |
+          mkdir out
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" mac/build/compose/binaries/main/dmg/*.dmg
+          ditto "$RUNNER_TEMP/dmg/VoxNote.app" "$RUNNER_TEMP/VoxNote.app"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/VoxNote.app"
+          codesign -dv "$RUNNER_TEMP/VoxNote.app"
+          plutil -p "$RUNNER_TEMP/VoxNote.app/Contents/Info.plist"
+          "$RUNNER_TEMP/VoxNote.app/Contents/MacOS/VoxNote" --self-test app/src/test/resources/jfk.wav | tee out/self-test.txt
+          grep -q "SELF-TEST OK" out/self-test.txt
+      - name: Screenshots
+        run: |
+          open -n "$RUNNER_TEMP/VoxNote.app" --args --play "$PWD/app/src/test/resources/jfk.wav"
+          sleep 25
+          screencapture -x out/live.png || true
+          pgrep -fl VoxNote
+          osascript -e 'tell application "VoxNote" to quit' || true
+          sleep 8
+          if pgrep -f VoxNote.app; then echo "::warning::did not quit"; fi
+          ls -la ~/Library/Application\ Support/VoxNote
+          sqlite3 ~/Library/Application\ Support/VoxNote/voxnote.db "select title, length(fullText) from transcriptions" || true
+      - name: Name the file
+        if: success()
+        run: cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-${{ matrix.chip }}.dmg"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VoxNote-${{ matrix.chip }}
+          path: |
+            out/
+            mac/build/reports/tests/
+          compression-level: 0

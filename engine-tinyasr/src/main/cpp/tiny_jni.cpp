@@ -4,7 +4,11 @@
 #endif
 #include <jni.h>
 #include <ctime>
+#ifdef __linux__   // also Android
 #include <sched.h>
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
 
 #include <cstdio>
 #include <string>
@@ -93,6 +97,13 @@ FN(jint, nativeVersion)(JNIEnv *, jclass) { return jint(tinyasr_version()); }
 // Keeps the calling thread (and the helper threads TinyASR starts from it) on the phone's fast cores.
 // Returns how many there are; 0 when unknown (then nothing is changed).
 FN(jint, nativePinToBigCores)(JNIEnv *, jclass) {
+#ifndef __linux__
+#ifdef __APPLE__
+    // macOS has no pinning; this asks for the fast cores
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
+    return 0;
+#else
     int cap[CPU_SETSIZE], n = 0, max = 0, big = 0;
     for (; n < CPU_SETSIZE; n++) {
         char path[64];
@@ -108,6 +119,7 @@ FN(jint, nativePinToBigCores)(JNIEnv *, jclass) {
     for (int i = 0; i < n; i++) if (max > 0 && cap[i] * 10 >= max * 9) { CPU_SET(i, &set); big++; }
     if (big > 0) sched_setaffinity(0, sizeof set, &set);
     return big;
+#endif
 }
 
 FN(jlong, nativeLoad)(JNIEnv *env, jclass, jstring asr, jstring vad, jint threads) {

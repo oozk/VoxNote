@@ -110,6 +110,7 @@ class LiveTranscriberTest {
         val b = FakeBackend({ spoken })
         val t = LiveTranscriber(b, "en", listOf("en", "nl")).start().say(1, 2, 3, 9)
         waitFor("English sentence") { t.text.value.paragraphs.size == 1 }
+        Thread.sleep(200)   // the language of that sentence is still being checked
         spoken = "nl"
         val r = t.say(4, 5, 6, 9, 7, 8, 9).end()
         assertEquals(listOf("en1 en2 en3.", "nl4 nl5 nl6. nl7 nl8."), r.paragraphs.map { it.text })
