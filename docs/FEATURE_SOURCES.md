@@ -9,6 +9,7 @@ libraries whisper.cpp and transcribe.cpp are vendored with their licences.
 | Streaming speech engine, language detector, context biasing (vendored, Apache 2.0) | dkaraush/tinyasr (Telegram) |
 | Telling voices apart live (CAM++ model, Apache 2.0) | modelscope/3D-Speaker; ONNX file from k2-fsa/sherpa-onnx |
 | Second look and people talking at once (segmentation 3.0 model, MIT) | pyannote/segmentation-3.0; ONNX file from k2-fsa/sherpa-onnx |
+| Sound labels (YAMNet model, Apache 2.0) | Google Live Transcribe; model from tensorflow/models |
 | Live screen: large text, follows the speaker, text only | Google Live Transcribe |
 | Three-way voice input (popup, RecognitionService, voice keyboard), keyboard compatibility notes | notune/android_transcribe_app |
 | transcribe.cpp engine (GGUF, Parakeet, Sortformer), browser-only model downloads | notune/android_transcribe_app, cjpais/Handy |

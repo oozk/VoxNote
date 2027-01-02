@@ -1,5 +1,8 @@
 # Testing
 
+As of version 2.4.1 the app has been tested with the automated tests below and on an Android emulator, not yet on a real phone.
+[MAC.md](MAC.md) has the tests of the Mac version.
+
 ## Automated tests (JVM)
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -137,25 +140,25 @@ These are the same clips the limits were chosen on, so expect a little less in p
 Turn on **airplane mode** (Wi-Fi and mobile data off) before step 1.
 
 1. Open VoxNote → Listen → speak: words appear while you speak. Switch between two of *My languages*. Turn the screen off and on. Stop → the text is in History.
-1. Models → Import `ggml-base.en.bin` (or any model) from Downloads → *Compatible · verified*.
-2. Live: pause, then listen again → the conversation continues. Share, copy, Clear, Hold, Type (show large, read aloud).
+2. Models → Import `ggml-base.en.bin` (or any model) from Downloads → *Compatible · verified*.
+3. Live: pause, then listen again → the conversation continues. Share, copy, Clear, Hold, Type (show large, read aloud).
    Close the app and open it → it listens at once. Turn the phone after Stop → it does not start by itself.
    Delete all history while listening → the screen is empty and new words appear.
    Two people talk in turns → *Speaker 1* and *Speaker 2*. Tap a label, give a name, Clear, talk again → the name comes back.
    Let a call come in while listening → the screen says there is no sound, and after the call a mark is in the text.
    Say nothing for 10 minutes with the screen off → the microphone symbol goes and a notification says so.
-3. Audio files → choose an MP3/M4A file → START → progress, part x/y and ETA → open the transcript.
-4. Share an audio file from a file manager to Offline Transcriber → it imports and opens the Audio files screen.
-5. My Vocabulary → paste the 9-term list from the spec → *9 new* → add. Import a CSV. Export CSV.
-6. Add `Thermo Fisher` with the alternative `thermofisher`, transcribe a sentence that says it, and check the suggestion or automatic correction. Undo it.
-7. Transcript → edit a part, find and replace, export TXT/DOCX/SRT/VTT, share.
-8. History → reopen, delete.
-9. Large file: a 1–2 h audio file, cancelled halfway → *Resume* continues → completes.
-10. Low memory: try `large-v3` on a 4 GB phone → refused with an explanation, no crash.
-11. Force-stop the app during a transcription → reopen → *Interrupted* → Resume.
-12. Settings → Delete all app data → everything is gone.
-13. Voice input: Settings › Voice input › Try voice input → speak → text shown. In SwiftKey (or a browser's voice search), tap the mic → VoxNote panel → text inserted. Enable the VoxNote keyboard, switch to it from HeliBoard, dictate.
-14. Models → import `parakeet-tdt_ctc-110m-Q8_0.gguf` → *Compatible · verified* (transcribe.cpp) → transcribe a file with it.
-15. Import the Sortformer model → transcribe a two-person conversation with *Identify speakers* → rename and merge speakers → export VTT and Markdown.
-16. Live › phone audio → play a podcast → text appears.
-17. Quick Settings tile and home-screen widget start listening. Save a mode on the Audio files screen and apply it.
+4. Audio files → choose an MP3/M4A file → START → progress, part x/y and ETA → open the transcript.
+5. Share an audio file from a file manager to VoxNote → it imports and opens the Audio files screen.
+6. My Vocabulary → paste a list of 9 terms → *9 new* → add. Import a CSV. Export CSV.
+7. Add `Thermo Fisher` with the alternative `thermofisher`, transcribe a sentence that says it, and check the suggestion or automatic correction. Undo it.
+8. Transcript → edit a part, find and replace, export TXT/DOCX/SRT/VTT, share.
+9. History → reopen, delete.
+10. Large file: a 1–2 h audio file, cancelled halfway → *Resume* continues → completes.
+11. Low memory: try `large-v3` on a 4 GB phone → refused with an explanation, no crash.
+12. Force-stop the app during a transcription → reopen → *Interrupted* → Resume.
+13. Settings → Delete all app data → everything is gone.
+14. Voice input: Settings › Voice input › Try voice input → speak → text shown. In SwiftKey (or a browser's voice search), tap the mic → VoxNote panel → text inserted. Enable the VoxNote keyboard, switch to it from HeliBoard, dictate.
+15. Models → import `parakeet-tdt_ctc-110m-Q8_0.gguf` → *Compatible · verified* (transcribe.cpp) → transcribe a file with it.
+16. Import the Sortformer model → transcribe a two-person conversation with *Identify speakers* → rename and merge speakers → export VTT and Markdown.
+17. Live › phone audio → play a podcast → text appears.
+18. Quick Settings tile and home-screen widget start listening. Save a mode on the Audio files screen and apply it.

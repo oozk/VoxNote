@@ -1,4 +1,6 @@
-# Building
+# Building the Android app
+
+For the Mac version, see [MAC.md](MAC.md).
 
 ## Requirements
 * JDK 17 or newer (tested with 21)
@@ -13,7 +15,7 @@ them in `~/.gradle/caches/voxnote-tinyasr`. Choose the packs with `voxnote.packs
 
 The TinyASR, whisper.cpp and transcribe.cpp sources are vendored (`engine-tinyasr/src/main/rust`, `app/src/main/cpp/third_party`,
 `engine-transcribe/src/main/cpp/third_party`), so apart from two
-small Rust crates and the packs the native build needs no network access. The project has three Gradle modules: `app`,
+small Rust crates and the packs the native build needs no network access. Gradle downloads the Java libraries, ONNX Runtime included. The project has three Gradle modules: `app`,
 `engine-tinyasr` and `engine-transcribe`.
 A clean build compiles ggml twice per ABI and takes a few minutes.
 
@@ -45,8 +47,8 @@ keyPassword=...
 ./gradlew :app:assembleRelease
 ```
 Output: `app/build/outputs/apk/release/app-release.apk`. Without `keystore.properties`, the
-release build is signed with the debug key. The release build is not shrunk, so it runs the same code as the
-tests, and it is not debuggable. Give people this one. An update only installs over an app signed with the same key.
+release build is signed with the debug key. R8 leaves out code and resources that nothing uses
+(`app/proguard-rules.pro` keeps the app's own classes), and the build is not debuggable. Give people this one. An update only installs over an app signed with the same key.
 
 ### Install
 ```bash

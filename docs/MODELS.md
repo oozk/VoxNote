@@ -15,7 +15,8 @@ speech; a few words in another language inside a sentence are not switched.
 
 # Optional models from Hugging Face
 
-For audio files and dictation you can import other models. Speaker labels need one of these. Two engines run them:
+For audio files and dictation you can import other models. Speaker labels in audio files need one of these; live text has its own,
+built in. The Mac version cannot import these models. Two engines run them:
 
 * **whisper.cpp**: Whisper models in GGML format (`ggml-*.bin`) from
   <https://huggingface.co/ggerganov/whisper.cpp/tree/main>.
@@ -29,7 +30,7 @@ For audio files and dictation you can import other models. Speaker labels need o
 | `SenseVoiceSmall-Q8_0.gguf` | Chinese, Cantonese, English, Japanese, Korean | 253 MB |
 | `diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf` | **Speaker model** (labels who is speaking; it does not transcribe) | 139 MB |
 
-The Models screen lists these with "Download in browser" buttons. Import them like any other model;
+The screen **Models & languages** lists these with "Download in browser" buttons. Import them like any other model;
 the app detects the engine and role from the file. A speaker model turns on *Identify speakers*.
 Parakeet is CC-BY-4.0 and Sortformer uses the NVIDIA Open Model License.
 
@@ -51,10 +52,10 @@ more accurate but slower: on a mid-range phone, `small` takes roughly as long as
 itself, and `tiny`/`base` run several times faster than real time.
 
 ## Steps (on the phone)
-1. Open **Models**. Tap **Download in browser** next to a recommended model, or go to
+1. Open **Models & languages**. Tap **Download in browser** next to a recommended model, or go to
    <https://huggingface.co/ggerganov/whisper.cpp/tree/main>, open a `ggml-….bin` file and tap the
    download (↓) link.
-2. When the download finishes, go back to **Models** and tap **Import a model file**. Pick the
+2. When the download finishes, go back to **Models & languages** and tap **Import a model file**. Pick the
    file from *Downloads*.
 3. The app checks the file header, copies the file into the app, then **verifies** it by
    loading it in the engine. The first model you add becomes the default.

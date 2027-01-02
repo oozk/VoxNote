@@ -1,19 +1,33 @@
-# VoxNote: live, offline speech to text for Android
+# VoxNote: live, offline speech to text for Android and Mac
 
-Native Android app (Kotlin + Jetpack Compose + Rust/C++) that shows what people say **as they say it**,
+An Android app (Kotlin + Jetpack Compose + Rust/C++), with a Mac version made from the same code, that shows what people say **as they say it**,
 like Google's Live Transcribe, but **entirely on the device**. It is based on
 [TinyASR](https://github.com/dkaraush/tinyasr), the small streaming speech recogniser released by Telegram.
 
 * **Live, not recorded.** Open the app and words appear while people speak. Microphone audio is never
   written to storage; only the text is saved (and that can be turned off).
-* **No internet permission.** The APK does not request `android.permission.INTERNET`, so Android
+* **No internet permission.** On Android, the app does not request `android.permission.INTERNET`, so Android
   itself blocks every network socket from the app. No analytics, ads, accounts or cloud backup.
-* **Use it anywhere.** VoxNote is a system speech service, a voice-input popup for keyboards and
+* **Use it anywhere on the phone.** VoxNote is a system speech service, a voice-input popup for keyboards and
   websites, and a voice keyboard, so you can dictate into other apps with your own vocabulary.
 * **My Vocabulary.** A large ADD KEYWORD button, alternative spellings, categories, paste-many,
   TXT/CSV import and export, plus exact word replacements. Built for thousands of terms.
 
+## Install
+
+Released files are on the [Releases page](https://github.com/oozk/VoxNote/releases). If a file is not there, it has not been released yet;
+you can [build it yourself](docs/BUILDING.md).
+
+* **Android 8 or later**, on a phone or tablet with a 64-bit ARM processor: open the `.apk` on the phone and allow your browser to install
+  apps when Android asks. Installing a newer version over the old one keeps your words and texts.
+* **Mac with macOS 12 (Monterey) or later**: see [docs/MAC.md](docs/MAC.md) for which file to take and how to open it the first time.
+
+**Tested so far:** automated tests, an Android emulator and GitHub's Macs. Version 2.4.1 has not been tried on a real phone or on Monterey itself yet.
+Measured accuracy and its limits are in [docs/TESTING.md](docs/TESTING.md).
+
 ## Features
+
+This is the Android app. [docs/MAC.md](docs/MAC.md) lists what is different on a Mac.
 
 | Area | What's included |
 |---|---|

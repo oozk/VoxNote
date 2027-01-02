@@ -1,5 +1,7 @@
 # Architecture
 
+This describes the Android app. The Mac version compiles the same Kotlin files; [MAC.md](MAC.md) says what it replaces.
+
 ```
 UI (Jetpack Compose, Material 3) · Voice popup · Voice keyboard (IME) · RecognitionService · QS tile · widget
  ├─ Live (start) · Audio files · My Vocabulary · Models · History · Settings · Transcript editor
@@ -31,7 +33,7 @@ including against the real native library.
 * **Automatic language.** TinyASR recognises one language per session. Its detector (tinylid) listens to the current
   stretch after 1, 2, 5, 10 and 20 s of speech and at each sentence end, choosing only among *My languages*. When it is
   sure enough, that stretch is taken back and transcribed again in the other language.
-* **My Vocabulary.** The 64 highest-ranked terms bias TinyASR's search (strength set in Settings), which *can* change
+* **My Vocabulary.** Up to 500 terms bias TinyASR's search (strength set in Settings), which *can* change
   what is recognised. Words added while listening are passed to the running session. Listed spellings, replacements and filler removal are applied to partial and final text.
 * **Saving.** Text is saved to History every 10 s and at stop, unless turned off. Edits made there are kept.
 * A loaded language pack uses about 120 MB. Up to two idle packs stay loaded for quick switching.
