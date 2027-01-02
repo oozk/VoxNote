@@ -179,7 +179,7 @@ class VoiceInputSession(
                 val bySeg = r.suggestions.groupBy { it.segmentIndex }
                 r.segments.mapIndexed { i, s ->
                     // dictation has no review step: apply only corrections at/above the auto-apply threshold
-                    val auto = if (settings.autoApplyCorrections) bySeg[i].orEmpty().filter { it.confidence >= settings.autoApplyThreshold } else emptyList()
+                    val auto = if (settings.autoApplyCorrections) CorrectionEngine.certain(bySeg[i].orEmpty(), settings.autoApplyThreshold) else emptyList()
                     pipeline.process(CorrectionEngine.apply(s.text, auto).trim(), r.detectedLanguage ?: language)
                 }
             }.filter { it.isNotBlank() }.joinToString(" ").trim()
