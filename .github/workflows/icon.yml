@@ -1,0 +1,12 @@
+name: Icon test
+on: { push: { branches: [icon-test] } }
+permissions: { contents: read }
+jobs:
+  icon:
+    strategy: { fail-fast: false, matrix: { runner: [macos-15, macos-26, xcode-27] } }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: bash t/go.sh
