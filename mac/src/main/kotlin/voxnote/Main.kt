@@ -65,7 +65,8 @@ fun main(args: Array<String>) {
         fun quit(exit: () -> Unit) { if (!closing) { closing = true; scope.launch { runCatching { container.live.end() }; exit() } } }
 
         LaunchedEffect(Unit) {
-            runCatching { Desktop.getDesktop().setQuitHandler { _, answer -> quit(answer::performQuit) }   // macOS waits, also when it shuts down }
+            // macOS waits for the answer, also when it shuts down
+            runCatching { Desktop.getDesktop().setQuitHandler { _, answer -> quit(answer::performQuit) } }
             container.startup()
             if (container.transcriptions.resumePaused() > 0) com.offlinetranscriber.transcription.TranscriptionService.start(context)
             vm.applyRetention()

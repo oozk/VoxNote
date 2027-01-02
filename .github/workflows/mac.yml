@@ -5,7 +5,7 @@ on:
   push:
     paths: ["mac/**", "app/src/main/java/**", "app/src/test/**", "engine-tinyasr/**", ".github/workflows/mac.yml"]
 permissions:
-  contents: read
+  contents: write   # only for the draft release at the end
 concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
@@ -49,14 +49,21 @@ jobs:
           if pgrep -f VoxNote.app; then echo "::warning::did not quit"; fi
           ls -la ~/Library/Application\ Support/VoxNote
           sqlite3 ~/Library/Application\ Support/VoxNote/voxnote.db "select title, length(fullText) from transcriptions" || true
-      - name: Name the file
-        if: success()
-        run: cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-${{ matrix.chip }}.dmg"
+      - name: Put the app in a draft release, which only the owner of the repository sees
+        if: success() && github.ref == 'refs/heads/macos-app'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-${{ matrix.chip }}.dmg"
+          cp out/live.png "out/screenshot-${{ matrix.chip }}.png"
+          gh release view mac-test --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create mac-test --repo "$GITHUB_REPOSITORY" --draft --title "VoxNote for Mac, test build" --notes "Built by GitHub Actions. Not published." --target "$GITHUB_SHA"
+          gh release upload mac-test --repo "$GITHUB_REPOSITORY" --clobber "out/VoxNote-${{ matrix.chip }}.dmg" "out/screenshot-${{ matrix.chip }}.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: VoxNote-${{ matrix.chip }}
           path: |
-            out/
+            out/*.txt
+            out/live.png
             mac/build/reports/tests/
           compression-level: 0
