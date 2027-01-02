@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -99,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import com.offlinetranscriber.audio.DeviceAudioCaptureService
 import com.offlinetranscriber.live.LiveSource
 import com.offlinetranscriber.live.LiveText
@@ -127,6 +130,7 @@ fun LiveScreen() {
     var sharing by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     var showing by remember { mutableStateOf<String?>(null) }
+    var naming by remember { mutableStateOf<Int?>(null) }
     val held by app.appVm.held.collectAsStateWithLifecycle()
     LaunchedEffect(listening) { if (!listening) { stopping = false; app.appVm.held.value = null } }
 
@@ -211,7 +215,7 @@ fun LiveScreen() {
         }
         (text.error ?: problem)?.let { InfoBanner(it, Modifier.padding(horizontal = 16.dp), warning = true) }
         val size = settings?.liveTextSize ?: 28
-        LiveTextView(held ?: text, size, listening, Modifier.weight(1f), onShow = { showing = it },
+        LiveTextView(held ?: text, size, listening, Modifier.weight(1f), onShow = { showing = it }, onSpeaker = { naming = it },
             onSize = { v -> scope.launch { c.settings.update { it.copy(liveTextSize = v) } } })
         held?.let { h ->
             val more = (text.plain().length - h.plain().length).coerceAtLeast(0)
@@ -251,6 +255,7 @@ fun LiveScreen() {
     if (confirmClear) ConfirmDialog("Clear the screen?", "Keeping text in History is turned off, so this text will be gone.", "Clear",
         onConfirm = { app.appVm.held.value = null; scope.launch { c.live.clear() } }, onDismiss = { confirmClear = false }, destructive = true)
     showing?.let { ShowLargeDialog(it, text.language, onDismiss = { showing = null }) }
+    naming?.let { SpeakerNameDialog(it, held ?: text, onDismiss = { naming = null }) }
     if (addingWord) KeywordEditor(null, onDismiss = { addingWord = false })
     if (sharing) ExportDialog({ listOf(c.live.exportDocument()) }, onDismiss = { sharing = false })
 }
@@ -295,7 +300,7 @@ private fun Status(text: LiveText, source: LiveSource?, sound: String?) {
 }
 
 @Composable
-private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, modifier: Modifier, onShow: (String) -> Unit, onSize: (Int) -> Unit) {
+private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, modifier: Modifier, onShow: (String) -> Unit, onSpeaker: (Int) -> Unit, onSize: (Int) -> Unit) {
     // two fingers change the text size; it is saved when they are lifted
     var pinched by remember(savedSize) { mutableStateOf<Float?>(null) }
     val size = (pinched ?: savedSize.toFloat()).roundToInt()
@@ -341,6 +346,7 @@ private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, mod
                     if (p.typed) Surface(onClick = { onShow(p.text) }, color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
                         Text(p.text, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = style)
                     } else Column {
+                        text.labelAt(i)?.let { s -> LiveSpeakerLabel(text.nameOf(s), s, size) { onSpeaker(s) } }
                         if (i > 0 && text.paragraphs[i - 1].language != p.language)
                             Text(TinyLang.label(p.language), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         if (joined && i == text.paragraphs.lastIndex) Text(buildAnnotatedString { append(p.text); append(' '); withStyle(soft) { append(text.partial) } }, style = style)
@@ -348,7 +354,10 @@ private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, mod
                     }
                 }
                 if (text.partial.isNotEmpty() && !joined) item {
-                    Text(buildAnnotatedString { withStyle(soft) { append(text.partial) } }, style = style)
+                    Column {
+                        text.partialSpeaker?.takeIf { it != text.paragraphs.lastOrNull()?.speaker }?.let { s -> LiveSpeakerLabel(text.nameOf(s), s, size) { onSpeaker(s) } }
+                        Text(buildAnnotatedString { withStyle(soft) { append(text.partial) } }, style = style)
+                    }
                 }
                 item { Spacer(Modifier.height(1.dp)) }
             }
@@ -358,6 +367,47 @@ private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, mod
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) { Icon(Icons.Filled.KeyboardArrowDown, "Go to the newest text") }
     }
+}
+
+/** Who says the text below it; a tap names the voice. */
+@Composable
+private fun LiveSpeakerLabel(name: String, speaker: Int, textSize: Int, onClick: () -> Unit) = DisableSelection {
+    Text(name, Modifier.clickable(onClickLabel = "Name this voice", onClick = onClick).padding(vertical = 4.dp), color = speakerColor(speaker),
+        style = MaterialTheme.typography.titleMedium.copy(fontSize = (textSize * 0.7f).coerceAtLeast(16f).sp), fontWeight = FontWeight.Bold)
+}
+
+/** Gives a voice a name, or says that it is somebody who already has one. */
+@Composable
+private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val c = app.appVm.container
+    val saved by c.voices.all.collectAsStateWithLifecycle(emptyList())
+    var name by remember { mutableStateOf(text.names[speaker].orEmpty()) }
+    var remembering by remember { mutableStateOf(true) }
+    val others = remember { c.live.othersThan(speaker) }
+    fun save(n: String) {
+        onDismiss()
+        app.appVm.viewModelScope.launch { c.live.nameSpeaker(speaker, n, remembering) }
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Who is ${text.nameOf(speaker)}?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+                val suggestions = saved.map { it.name }.filter { it != text.names[speaker] }
+                if (suggestions.isNotEmpty()) {
+                    Text("Someone you named before", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
+                    suggestions.forEach { n -> TextButton(onClick = { save(n) }) { Text(n) } }
+                }
+                if (others.isNotEmpty()) {
+                    Text("Same person as", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
+                    others.forEach { o -> TextButton(onClick = { onDismiss(); app.appVm.viewModelScope.launch { c.live.sameSpeaker(speaker, o) } }) { Text(text.nameOf(o), color = speakerColor(o)) } }
+                }
+                LabeledSwitch("Recognise this voice next time", "Saves a description of the voice on this phone, not the sound. Ask the person first.", remembering, { remembering = it })
+            }
+        },
+        confirmButton = { TextButton(onClick = { save(name) }, enabled = name.isNotBlank() || speaker in text.names) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 /** Shows the language in use; one tap changes it. */

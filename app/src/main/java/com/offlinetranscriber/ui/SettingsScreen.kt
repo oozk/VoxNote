@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -38,6 +39,7 @@ import com.offlinetranscriber.data.BoostLevel
 import com.offlinetranscriber.data.PerformanceMode
 import com.offlinetranscriber.data.Quality
 import com.offlinetranscriber.export.ExportFormat
+import com.offlinetranscriber.live.KnownVoice
 import com.offlinetranscriber.util.DeviceInfo
 import com.offlinetranscriber.util.Languages
 import kotlinx.coroutines.launch
@@ -58,6 +60,38 @@ private fun NameAlerts(names: List<String>, onChange: (List<String>) -> Unit) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Your name, for example") },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
             trailingIcon = { TextButton(onClick = { add() }, enabled = name.isNotBlank()) { Text("Add") } })
+    }
+}
+
+/** People whose voice is recognised by name. */
+@Composable
+private fun SavedVoices() {
+    val c = LocalApp.current.appVm.container
+    val scope = rememberCoroutineScope()
+    val voices by c.voices.all.collectAsStateWithLifecycle(emptyList())
+    var renaming by remember { mutableStateOf<KnownVoice?>(null) }
+    var forgetting by remember { mutableStateOf<KnownVoice?>(null) }
+    if (voices.isEmpty()) return
+    Column {
+        Text("Voices you named", style = MaterialTheme.typography.bodyLarge)
+        voices.forEach { v ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(v.name, Modifier.weight(1f))
+                TextButton(onClick = { renaming = v }) { Text("Rename") }
+                TextButton(onClick = { forgetting = v }) { Text("Forget") }
+            }
+        }
+    }
+    renaming?.let { v ->
+        var name by remember { mutableStateOf(v.name) }
+        AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Rename ${v.name}") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)) },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { scope.launch { c.voices.rename(v.id, name) }; renaming = null }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+    }
+    forgetting?.let { v ->
+        ConfirmDialog("Forget ${v.name}'s voice?", "VoxNote will no longer recognise it. Names in saved texts stay.", "Forget",
+            onConfirm = { scope.launch { c.voices.forget(v.id) } }, onDismiss = { forgetting = null }, destructive = true)
     }
 }
 
@@ -86,6 +120,8 @@ fun SettingsScreen() {
                     { it.second }, { m -> set { it.copy(microphone = m.first) } })
                 Text("A new choice counts from the next start. Connect a headset or USB microphone first to see it here.", style = MaterialTheme.typography.bodySmall)
                 LabeledSwitch("Show sounds", "Names sounds such as music, a doorbell, an alarm or laughter. Counts from the next start.", st.soundLabels, { v -> set { it.copy(soundLabels = v) } })
+                LabeledSwitch("Show who is speaking", "Tells voices apart as Speaker 1, Speaker 2. Tap a label in the live text to give it a name. Counts from the next start.", st.liveSpeakers, { v -> set { it.copy(liveSpeakers = v) } })
+                SavedVoices()
                 NameAlerts(st.alertNames) { n -> set { it.copy(alertNames = n) } }
                 LabeledSwitch("Keep the text in History", "Only text is kept. Live audio is never saved.", st.saveLiveText, { v -> set { it.copy(saveLiveText = v) } })
                 if (st.saveLiveText) Chooser("Delete live texts automatically", listOf(0, 1, 3, 7, 30, 90), st.keepLiveDays,

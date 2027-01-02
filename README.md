@@ -23,7 +23,8 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 | Optional engines | For audio files and dictation, when you import a model. **whisper.cpp v1.9.5**: GGML Whisper tiny to large-v3-turbo, keyword boost, Silero VAD. **transcribe.cpp 0.4.2**: GGUF Parakeet (fast, 25 European languages), Moonshine, SenseVoice, Canary, Whisper GGUF and more. CPU, configurable threads and quality, auto or manual language |
 | Long audio | Chunks cut at pauses, progress and ETA, cancel, resume after interruption, foreground service |
 | Silence | Bundled **Silero VAD** skips silence (faster, no invented text in pauses). An energy endpointer auto-stops dictation |
-| Speakers | Optional **Sortformer** speaker model labels who is speaking. In the editor, rename speakers, merge two labels for one person, or move one part to another speaker. Exports include names |
+| Who is speaking | Live text shows Speaker 1, Speaker 2, … by voice. Tap a label to name a person; the voice is recognised next time. Names are in History, Copy and Share. Voices are managed in Settings |
+| Speakers in audio files | Optional **Sortformer** speaker model labels who is speaking. In the editor, rename speakers, merge two labels for one person, or move one part to another speaker. Exports include names |
 | Vocabulary assistance | Prompt context (whisper), decoder keyword boost (whisper), native vocabulary lists (models that support them), local correction suggestions, exact replacements, filler and stutter removal, a punctuation hint per language. Each is labelled honestly |
 | Voice input | System `RecognitionService`, `RECOGNIZE_SPEECH` popup (SwiftKey, website voice search), voice keyboard (for keyboards whose mic key switches to a voice keyboard, e.g. HeliBoard and FlorisBoard). Gboard can't use it |
 | Audio files | Import from storage, the Share menu and "Open with": WAV, MP3, M4A/AAC, FLAC, OGG, OPUS, video sound |

@@ -16,9 +16,12 @@
 | `NativeEngineHostTest` | **the real JNI + whisper.cpp code and a real model**: auto language detection, JFK transcription, token counting, prompt and boost, a 72 s file in 3 chunks with continuous timestamps, cancellation, **Silero VAD** (8 s of leading silence skipped, timestamps preserved), segment confidence |
 | `TextCleanupTest`, `EnergyEndpointerTest`, `GgufInspectorTest`, `SpeakerAndVocabularyTest` | filler removal (language-gated), stutters, replacements, the language starter; speech start/end, noisy backgrounds, timeouts, silence trimming; GGUF classification (speech, speaker, LLM, damaged); speaker assignment; vocabulary following engine capabilities |
 | `TranscribeCppHostTest` (native) | **real transcribe.cpp JNI**: Parakeet transcribes JFK, GGUF inspection of real files, Sortformer separates two voices |
-| `LiveControllerTest` | real recogniser and database: deleting History while listening, after a stop, Clear, typed replies, not hearing its own voice |
+| `LiveControllerTest` | real recogniser and database: deleting History while listening, after a stop, Clear, typed replies, not hearing its own voice, a named voice recognised in the next conversation |
 | `LiveTranscriberTest` | live text with a scripted recogniser: partial and final words, paragraphs, switching language without losing text, unsure detection, long silence, a phone that is too slow, pause and continue, engine failure, vocabulary on live text, clear, typed replies, name alerts, sound label choice |
 | `TinyAsrHostTest` (native) | **the real TinyASR library and models**: text grows while JFK speaks, an English–Dutch–English conversation, audio files, importing a language pack |
+| `SpeakersTest` | the voice model against its Python original, numbering, saved voices, splitting text at a change of speaker, joining voices, a failing model |
+| `SpeakerRecordingsTest` (native) | right person per word on your own recordings, see *Measured speakers* |
+| `UpgradeTest` | the word list and settings survive the update from 2.1 |
 | `ShareFilesTest` | the files Google Drive, OneDrive or mail receive from *Share*, several at once, equal titles; Excel encodings of an imported word list |
 | `EndToEndPipelineTest` (Robolectric + native) | import model, verify, import audio, transcribe with vocabulary, suggestions, export; cancel mid-run then resume without duplicates |
 
@@ -68,6 +71,25 @@ it as an indication.
 | German | 6.9 % | 7.3 % (5 languages) | 0 of 12 |
 | Turkish | 11.3 % | 10.8 % | 0 of 12 |
 
+## Measured speakers
+Limits were chosen on 6 AMI meetings (one distant microphone, 15 minutes each) and 44 VoxConverse talk shows and debates, then
+checked on other recordings. Share of the time at which the right person was shown, where one person spoke:
+
+| | Chosen on | Other recordings |
+|---|---|---|
+| Meetings, 4 people, one distant microphone | 93 % | 90 % (6 meetings, 80 to 99 %) |
+| Talk shows and debates, 1 to 15 people | 98 % | 97 % (22 recordings, 88 to 100 %) |
+
+On average about one voice too many appears in a meeting; *Same person as* joins them. Through the whole app with TinyASR (the first
+4 minutes of six of the other recordings): 81 and 92 % of words in meetings, 95 to 99 % in talk shows, with the voice model busy 1 to 3 % of
+the time on one core of a computer. Almost all of this is English. The model was also compared on MLS audiobooks: different people stayed under 0.49 in Dutch, French and German (8 or 9 speakers each). Turkish was not measured. Words spoken through each other are not counted and will often go to one person.
+
+Saved voices: nine pairs of the same person in two meetings had a likeness of 0.64 or more after 4 prints; different people in one
+room reached 0.47 in 99 % of pairs and 0.58 at most. This was the same room and microphone, so expect less elsewhere; naming somebody again adds a print.
+
+To measure your own recordings: `./gradlew :app:testDebugUnitTest --tests '*SpeakerRecordings*' -Pspeakers.path=DIR` with the TinyASR
+properties above, where DIR has `NAME.wav` (16 kHz mono) and `NAME.txt` (`start end person` per line, in seconds).
+
 ## Measured sound labels
 The limits in `SoundChoice` were set on 300 clips of [ESC-50](https://github.com/karolpiczak/ESC-50) (6 of each kind): dogs, cats, sirens,
 snoring and toilet flushes 6 of 6, knocking, alarm clocks and birds 5 of 6, rain 4 of 6, baby crying 5 of 6 as crying or laughter;
@@ -82,6 +104,7 @@ Turn on **airplane mode** (Wi-Fi and mobile data off) before step 1.
 2. Live: pause, then listen again → the conversation continues. Share, copy, Clear, Hold, Type (show large, read aloud).
    Close the app and open it → it listens at once. Turn the phone after Stop → it does not start by itself.
    Delete all history while listening → the screen is empty and new words appear.
+   Two people talk in turns → *Speaker 1* and *Speaker 2*. Tap a label, give a name, Clear, talk again → the name comes back.
 3. Audio files → choose an MP3/M4A file → START → progress, part x/y and ETA → open the transcript.
 4. Share an audio file from a file manager to Offline Transcriber → it imports and opens the Audio files screen.
 5. My Vocabulary → paste the 9-term list from the spec → *9 new* → add. Import a CSV. Export CSV.

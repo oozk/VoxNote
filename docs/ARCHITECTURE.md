@@ -24,7 +24,7 @@ including against the real native library.
 
 ## Live text
 * **Nothing is recorded.** Microphone samples go from `AudioRecord` to the recogniser. In memory, only the audio of the
-  current stretch of speech is kept (usually one sentence), so it can be read again in another language.
+  current stretch of speech is kept (usually one sentence), so it can be read again in another language, and the last 30 s to tell voices apart.
 * **TinyASR** (module `engine-tinyasr`) writes *partial* words at once, re-reads the open sentence with more context and
   then *commits* it. Committed text never changes again. The session gets a clock, so a slow phone refreshes the text
   less often instead of falling behind. If more than 30 s are waiting, the oldest audio is skipped and the screen says so.
@@ -49,6 +49,21 @@ ignored. Only offline voices of the phone are used, because the voice belongs to
 
 **Sound labels.** `SoundLabels` runs YAMNet (LiteRT, 4 MB, 1 thread, background priority) on 0.975 s windows, twice a
 second. `SoundChoice` maps its 521 classes to 24 names, each with its own limit. Labels are shown, never saved.
+
+## Who is speaking in live text
+* `SpeakerTracker` gets the same audio as the recogniser and the times of its words. Every 0.75 s it takes 1.5 s of sound
+  *in which words were recognised* and turns it into a voice print of 192 numbers with CAM++ (3D-Speaker, 28 MB, ONNX
+  Runtime, 1 thread, background priority). Silence costs nothing. At most 30 s of sound is held in memory.
+* `Voices` groups the prints: a print joins the voice it is most like (from 0.45 likeness), three prints that are alike but
+  like nobody else become a new voice, and two voices that turn out to be alike (from 0.7) are joined. So a new person is
+  recognised after about 3 s of speech, and their first words are relabelled then.
+* `SpeakerTurns` divides a paragraph's words. A change moves to the nearest sentence end or pause, and a word or two within
+  somebody's sentence is ignored. `LiveTranscriber` keeps the times of its words, so text can still be split afterwards.
+* **Names.** Naming a voice saves its print in the `voices` table (never sound), with up to six prints per person from different occasions.
+  A voice with 0.6 likeness to a saved one gets its name. A name given or removed by the user is not changed automatically.
+* Saved texts use the same numbers (typed replies are 0, "Me"; in 2.1 they were 1). A speaker corrected in History while
+  listening stays corrected.
+* If the model cannot be loaded, text goes on without labels.
 
 ## Optional inference engines
 * **whisper.cpp** (module `app`, `libtranscriber_jni.so`) runs Whisper GGML `.bin` files. It supports
@@ -138,7 +153,7 @@ text. Three front ends share it: `RecognizeActivity` (RECOGNIZE_SPEECH popup), `
 `DeviceAudioCaptureService` uses Android playback capture (MediaProjection) and feeds the same live transcription. It is
 not recorded either. Apps can opt out of capture.
 
-## Speakers
+## Speakers in audio files
 After transcription, if *Identify speakers* is on and a Sortformer model is installed, the audio is
 diarized in 15-minute windows. Segments get the speaker with the largest time overlap, and speakers
 are numbered in order of appearance. Numbering is consistent within a window; a later window may

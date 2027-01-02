@@ -6,6 +6,7 @@ import com.offlinetranscriber.data.ModelRepository
 import com.offlinetranscriber.data.SettingsRepository
 import com.offlinetranscriber.data.TranscriptionRepository
 import com.offlinetranscriber.data.VocabularyRepository
+import com.offlinetranscriber.data.VoiceRepository
 import com.offlinetranscriber.engine.EngineManager
 import com.offlinetranscriber.live.LiveController
 import com.offlinetranscriber.live.TinyAsrRuntime
@@ -30,6 +31,7 @@ class AppContainer(val context: Context) {
     val models = ModelRepository(context, db, storage, engines, settings)
     val transcriptions = TranscriptionRepository(db, storage)
     val runner = TranscriptionRunner(this)
+    val voices = VoiceRepository(db.voices())
     val live = LiveController(this)
 
     private val processStartMs = System.currentTimeMillis()

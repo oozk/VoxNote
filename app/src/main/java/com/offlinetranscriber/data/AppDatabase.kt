@@ -10,11 +10,11 @@ import androidx.room.RoomDatabase
     entities = [
         KeywordEntity::class, CategoryEntity::class, ModelEntity::class, TranscriptionEntity::class,
         SegmentEntity::class, SuggestionEntity::class, SettingEntity::class,
-        WordReplacementEntity::class, ModeEntity::class,
+        WordReplacementEntity::class, ModeEntity::class, VoiceEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun keywords(): KeywordDao
@@ -26,6 +26,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun settings(): SettingDao
     abstract fun replacements(): WordReplacementDao
     abstract fun modes(): ModeDao
+    abstract fun voices(): VoiceDao
 
     companion object {
         fun create(context: Context, inMemory: Boolean = false): AppDatabase {

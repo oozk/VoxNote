@@ -23,8 +23,8 @@ android {
         applicationId = "com.offlinetranscriber"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.1.0"
+        versionCode = 5
+        versionName = "2.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -81,7 +81,7 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += listOf("gzip", "tflite") }   // language packs are compressed already
+    androidResources { noCompress += listOf("gzip", "tflite", "onnx") }   // language packs are compressed already
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = false
@@ -105,7 +105,7 @@ tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) })
     // a JNI library can be loaded by only one classloader per JVM (Robolectric uses its own)
     forkEvery = 1
-    listOf("native.lib.path", "test.model.path", "test.audio.path", "tc.lib.path", "tc.model.path", "tc.diarize.path", "vad.model.path", "tiny.lib.path", "tiny.models.path").forEach { key ->
+    listOf("native.lib.path", "test.model.path", "test.audio.path", "tc.lib.path", "tc.model.path", "tc.diarize.path", "vad.model.path", "tiny.lib.path", "tiny.models.path", "speakers.path", "speakers.print").forEach { key ->
         (project.findProperty(key) as String?)?.let { systemProperty(key, it) }
     }
     testLogging {
@@ -138,8 +138,10 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.ai.edge.litert:litert:1.4.2")   // runs the sound labels model
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")   // runs the voice model
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.23.2")   // the same, for the computer that runs the tests
     testImplementation("org.json:json:20240303")   // the real one; android.jar only has stubs
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.robolectric:robolectric:4.9.2")

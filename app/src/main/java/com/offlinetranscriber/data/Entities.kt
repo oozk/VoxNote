@@ -196,3 +196,14 @@ data class ModeEntity(
     val removeFillers: Boolean,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+/** A person whose voice the user named. [prints] are numbers that describe the voice (little-endian floats, [size] each), not sound. */
+@Entity(tableName = "voices")
+class VoiceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val prints: ByteArray,
+    val size: Int,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)

@@ -98,5 +98,55 @@ class LiveControllerTest {
         assertFalse(live.text.value.isEmpty)
     }
 
+    private fun play(x: FloatArray, seconds: Int) {
+        waitFor("ready") { live.text.value.ready }
+        for (i in 0 until minOf(x.size, seconds * 16_000) step 1600) { live.feed(x.copyOfRange(i, minOf(i + 1600, x.size))); Thread.sleep(8) }
+        repeat(25) { live.feed(FloatArray(1600)); Thread.sleep(8) }
+    }
+
+    @Test fun namedVoicesAreRecognisedInTheNextConversation() {
+        val other = wav("fleurs_nl.wav")
+        runBlocking { c.settings.update { it.copy(myLanguages = listOf("en")) }; assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        play(jfk, 11)
+        play(other, 30)
+        waitFor("two voices") { live.text.value.paragraphs.mapNotNull { it.speaker }.distinct().size == 2 }
+        runBlocking { live.nameSpeaker(1, " Jack ", remember = true) }
+        waitFor("name on screen") { live.text.value.names == mapOf(1 to "Jack") }
+        runBlocking { live.addTyped("Hello"); live.end() }
+        println("FIRST: ${live.text.value.plain()}")
+        val first = runBlocking { history() }.single()
+        assertEquals("Me", first.speakerName(com.offlinetranscriber.data.TranscriptionRepository.TYPED_SPEAKER))
+        assertEquals("Jack", first.speakerName(1))
+        val doc = runBlocking { c.transcriptions.exportDocument(first.id) }
+        assertEquals(listOf("Jack", "Speaker 2", "Me"), doc.segments.map { it.speaker }.distinct())
+        // naming after the stop changes the saved text too
+        runBlocking { live.nameSpeaker(2, "Els", remember = false) }
+        assertEquals("Els", runBlocking { history() }.single().speakerName(2))
+
+        runBlocking { live.clear(); assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        play(other, 30)
+        play(jfk, 11)
+        waitFor("Jack is recognised") { live.text.value.names.values.toList() == listOf("Jack") }
+        runBlocking { live.end() }
+        println("SECOND: ${live.text.value.plain()}")
+        assertEquals("numbers start again, and Els was not to be remembered", 2, live.text.value.names.keys.single())
+        assertEquals("Jack", runBlocking { history() }.maxByOrNull { it.id }!!.speakerName(2))
+
+        runBlocking { c.voices.forget(c.voices.list().single().id) }
+        assertTrue(runBlocking { c.voices.list() }.isEmpty())
+        // the same person under two numbers
+        runBlocking { live.sameSpeaker(2, 1) }
+        assertEquals(1, live.text.value.paragraphs.mapNotNull { it.speaker }.distinct().size)
+        val id = runBlocking { history() }.maxByOrNull { it.id }!!.id
+        assertEquals(1, runBlocking { c.transcriptions.segmentsOf(id) }.mapNotNull { it.speaker }.distinct().size)
+    }
+
+    @Test fun withoutSpeakers() {
+        runBlocking { c.settings.update { it.copy(liveSpeakers = false) }; assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        say()
+        runBlocking { live.end() }
+        assertTrue(live.text.value.paragraphs.all { it.speaker == null })
+    }
+
     private fun say0() { for (i in jfk.indices step 1600) live.feed(jfk.copyOfRange(i, minOf(i + 1600, jfk.size))); Thread.sleep(300) }
 }

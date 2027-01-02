@@ -117,7 +117,11 @@ fun TranscriptScreen(id: Long, find: String = "") {
         AppTopBar(t?.title ?: "Transcript", showBack = true) {
             IconButton(onClick = { showSearch = !showSearch }) { Icon(Icons.Filled.Search, "Search") }
             IconButton(onClick = {
-                copyToClipboard(ctx, segments.joinToString("\n\n") { it.text })
+                val several = segments.mapNotNull { it.speaker }.distinct().size > 1
+                copyToClipboard(ctx, segments.mapIndexed { i, s ->
+                    val who = s.speaker?.takeIf { several && it != segments.getOrNull(i - 1)?.speaker }
+                    if (who == null) s.text else "${t?.speakerName(who)}: ${s.text}"
+                }.joinToString("\n\n"))
                 scope.launch { app.snackbar.showSnackbar("Copied to clipboard") }
             }) { Icon(Icons.Filled.ContentCopy, "Copy all") }
             IconButton(onClick = { showExport = true }) { Icon(Icons.Filled.IosShare, "Share or save as a file") }
@@ -268,9 +272,11 @@ private const val UNCERTAIN = 0.6f
 
 private val SpeakerColors = listOf(0xFF1E88E5, 0xFFD81B60, 0xFF43A047, 0xFFFB8C00, 0xFF8E24AA, 0xFF00897B, 0xFF6D4C41, 0xFF3949AB)
 
+internal fun speakerColor(speaker: Int) = androidx.compose.ui.graphics.Color(SpeakerColors[(speaker - 1).mod(SpeakerColors.size)])
+
 @Composable
 private fun SpeakerLabel(name: String, speaker: Int, onClick: () -> Unit) {
-    val color = androidx.compose.ui.graphics.Color(SpeakerColors[(speaker - 1).mod(SpeakerColors.size)])
+    val color = speakerColor(speaker)
     TextButton(onClick = onClick, modifier = Modifier.padding(top = 8.dp)) {
         Text(name, color = color, fontWeight = FontWeight.Bold)
     }

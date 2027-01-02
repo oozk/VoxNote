@@ -32,14 +32,16 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
 
     /**
      * Saves the text of a live transcription (there is no audio). Called repeatedly during a long one,
-     * so a crash loses a few seconds at most. Returns its id.
+     * so a crash loses a few seconds at most. Returns its id. [names]: the voices that have one. [speakersBefore]:
+     * who said each part at the last save, so that a speaker the user corrected in History is left alone.
      */
-    suspend fun saveLive(id: Long?, title: String, paragraphs: List<com.offlinetranscriber.live.LiveParagraph>, terms: List<com.offlinetranscriber.vocab.VocabTerm>): Long = db.withTransaction {
+    suspend fun saveLive(id: Long?, title: String, paragraphs: List<com.offlinetranscriber.live.LiveParagraph>, terms: List<com.offlinetranscriber.vocab.VocabTerm>,
+                         names: Map<Int, String> = emptyMap(), speakersBefore: List<Int?> = emptyList()): Long = db.withTransaction {
         val old = id?.let { jobs.get(it) }
         val t = (old ?: TranscriptionEntity(title = title, audioPath = "", modelName = "TinyASR live")).copy(
             status = JobStatus.COMPLETED, progress = 1f, audioDurationMs = paragraphs.lastOrNull()?.endMs ?: 0,
             languageDetected = paragraphs.groupingBy { it.language }.eachCount().maxByOrNull { it.value }?.key?.let { com.offlinetranscriber.live.TinyLang.base(it) },
-            speakerNames = (old?.speakerNames.orEmpty()).let { n -> if (n.isEmpty() && paragraphs.any { it.typed }) "$TYPED_SPEAKER=Me" else n },
+            speakerNames = nameLines(names + (if (paragraphs.any { it.typed }) mapOf(TYPED_SPEAKER to "Me") else emptyMap()) + old?.speakerNameMap().orEmpty()),
             vocabularyNote = if (terms.isEmpty()) "No vocabulary used." else "${terms.size} vocabulary terms (TinyASR).",
             updatedAt = System.currentTimeMillis())
         val tid = if (old == null) jobs.insert(t) else { jobs.update(t); old.id }
@@ -47,10 +49,12 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         val stored = segments.forTranscription(tid)
         val same = stored.zip(paragraphs).takeWhile { (s, p) -> s.originalText == p.raw }.size
         stored.drop(same).forEach { segments.delete(it.id) }
+        val changed = (0 until same).filter { i -> i < speakersBefore.size && !paragraphs[i].typed && paragraphs[i].speaker != speakersBefore[i] }
+        if (changed.isNotEmpty()) segments.updateAll(changed.map { stored[it].copy(speaker = paragraphs[it].speaker) })
         val fresh = paragraphs.drop(same)
         val ids = segments.insertAll(fresh.mapIndexed { i, p ->
             SegmentEntity(transcriptionId = tid, position = same + i, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text,
-                speaker = if (p.typed) TYPED_SPEAKER else null)
+                speaker = if (p.typed) TYPED_SPEAKER else p.speaker)
         })
         if (terms.isNotEmpty() && fresh.isNotEmpty()) {
             val engine = CorrectionEngine(terms)
@@ -151,8 +155,10 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         val t = jobs.get(tid) ?: return
         val map = t.speakerNameMap().toMutableMap()
         if (name.isBlank()) map.remove(speaker) else map[speaker] = name.trim().replace('\n', ' ')
-        jobs.update(t.copy(speakerNames = map.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value}" }))
+        jobs.update(t.copy(speakerNames = nameLines(map)))
     }
+
+    private fun nameLines(m: Map<Int, String>) = m.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value.replace('\n', ' ')}" }
 
     /** All parts of speaker [from] become speaker [to] (fixes one person split into two). */
     suspend fun mergeSpeakers(tid: Long, from: Int, to: Int) {
@@ -229,7 +235,10 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
 
     suspend fun exportDocument(tid: Long, includeMetadata: Boolean = true): ExportDocument {
         val t = jobs.get(tid) ?: error("Transcription not found")
-        val segs = segments.forTranscription(tid).map { ExportSegment(it.startMs, it.endMs, it.text, t.speakerName(it.speaker)) }
+        val parts = segments.forTranscription(tid)
+        // one voice without a name says nothing
+        val labels = parts.mapNotNull { it.speaker }.distinct().let { it.size > 1 || it.any { s -> s in t.speakerNameMap() } }
+        val segs = parts.map { ExportSegment(it.startMs, it.endMs, it.text, if (labels) t.speakerName(it.speaker) else null) }
         val meta = if (!includeMetadata) emptyList() else listOfNotNull(
             "Date" to Format.date(t.createdAt),
             "Duration" to Format.duration(t.audioDurationMs),
@@ -242,8 +251,8 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
     }
 
     companion object {
-        /** Marks typed replies in a saved live text. */
-        const val TYPED_SPEAKER = 1
+        /** Marks typed replies in a saved live text (1 in version 2.1, with the same name "Me"). */
+        const val TYPED_SPEAKER = 0
 
         fun findRegex(find: String, matchCase: Boolean, wholeWord: Boolean): Regex {
             val p = Regex.escape(find).let { if (wholeWord) "(?<![\\p{L}\\p{N}])$it(?![\\p{L}\\p{N}])" else it }

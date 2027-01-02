@@ -3,6 +3,7 @@ package com.offlinetranscriber.live
 import android.content.Context
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.Process
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -39,6 +40,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -82,8 +86,12 @@ class LiveController(private val c: AppContainer) {
     private var vocabularyWatcher: Job? = null
     private var nameWatcher: Job? = null
     private var endedAt = 0L
+    /** Who is who in the conversation on screen. */
+    private val voices = Voices()
+    private var savedSpeakers: List<Int?> = emptyList()
 
     init {
+        scope.launch { c.voices.all.collect { voices.setKnown(it); current.value?.speakersChanged() } }
         // a text deleted in History also leaves the live screen; listening goes on with an empty one
         scope.launch {
             c.transcriptions.history.collect { mutex.withLock { if (savedId != null) dropIfDeleted() } }
@@ -102,9 +110,14 @@ class LiveController(private val c: AppContainer) {
         if (opened && System.currentTimeMillis() - endedAt > NEW_AFTER_MS) reset()
         if (title.isEmpty() || current.value == null) title = newTitle(source)
         terms = loadTerms()
+        voices.setKnown(c.voices.list())
+        val speakers = if (s.liveSpeakers) SpeakerTracker(voices, { CamPlusEncoder(voiceModel()) }) {
+            // never in the way of speech recognition
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+        } else null
         val (language, candidates) = languageFor(s)
         val backend = TinyLiveBackend(c.tiny, phrases(terms, s), TinyBoost.score(s.vocabularyBoost.strength), lowCpu = s.performanceMode != PerformanceMode.MAXIMUM)   // half the CPU, same accuracy on FLEURS clips
-        val t = LiveTranscriber(backend, language, candidates, polisher(s, terms), current.value?.text?.value?.paragraphs.orEmpty())
+        val t = LiveTranscriber(backend, language, candidates, polisher(s, terms), current.value?.text?.value?.paragraphs.orEmpty(), speakers, voices)
         current.value = t
         t.start()
         _source.value = source
@@ -171,12 +184,13 @@ class LiveController(private val c: AppContainer) {
         val t = current.value ?: error("There is no text yet")
         if (c.settings.current().saveLiveText) save(t)
         savedId?.takeIf { c.transcriptions.get(it) != null }?.let { return@withLock c.transcriptions.exportDocument(it) }
-        ExportDocument(title, t.text.value.paragraphs.map { ExportSegment(it.startMs, it.endMs, it.text, if (it.typed) "Me" else null) })
+        val text = t.text.value
+        ExportDocument(title, text.paragraphs.map { p -> ExportSegment(p.startMs, p.endMs, p.text, if (p.typed) "Me" else p.speaker?.takeIf { text.showsNames }?.let(text::nameOf)) })
     }
 
     private suspend fun save(t: LiveTranscriber, unfinished: Boolean = false) {
         val p = t.text.value.let { if (unfinished) it.withPartial() else it.paragraphs }
-        if (p.isNotEmpty()) runCatching { savedId = c.transcriptions.saveLive(savedId, title, p, terms) }
+        if (p.isNotEmpty()) runCatching { savedId = c.transcriptions.saveLive(savedId, title, p, terms, voices.names(), savedSpeakers); savedSpeakers = p.map { it.speaker } }
             .onFailure { problem.value = "The text could not be saved: ${it.message}" }
     }
 
@@ -198,10 +212,49 @@ class LiveController(private val c: AppContainer) {
         val language = current.value?.text?.value?.language ?: languageFor(c.settings.current()).first
         if (current.value == null) title = newTitle(LiveSource.MICROPHONE)
         // never started: it only holds the text until listening goes on
-        val t = LiveTranscriber(NoBackend, language, listOf(language), initial = before + LiveParagraph(at, at, language, s, s, typed = true))
+        val t = LiveTranscriber(NoBackend, language, listOf(language), initial = before + LiveParagraph(at, at, language, s, s, typed = true), voices = voices)
         current.value = t
         endedAt = System.currentTimeMillis()
         if (c.settings.current().saveLiveText) save(t)
+    }
+
+    // ---- who is speaking ----
+
+    /** Saved voices and whether a voice is one of them. */
+    fun isRemembered(speaker: Int) = voices.knownId(speaker) != null
+    /** Other voices in this conversation. */
+    fun othersThan(speaker: Int): List<Int> = voices.ids() - voices.resolve(speaker)
+
+    /** Names a voice in this conversation. [remember]: also save it, so it is recognised another time. */
+    suspend fun nameSpeaker(speaker: Int, name: String, remember: Boolean) = mutex.withLock {
+        val n = name.trim().replace('\n', ' ')
+        val print = voices.printOf(speaker)
+        val known = if (n.isNotEmpty() && remember && print != null) c.voices.remember(n, print) else null
+        if (known != null) voices.setKnown(c.voices.list())
+        // the name of somebody who is already on screen: it is the same person
+        val other = voices.names().entries.firstOrNull { it.value.equals(n, ignoreCase = true) && it.key != voices.resolve(speaker) }?.key
+        if (n.isNotEmpty() && other != null) voices.same(speaker, other)
+        voices.name(speaker, n, known ?: voices.knownId(speaker).takeIf { n.isNotEmpty() && other != null })
+        speakersEdited(speaker)
+    }
+
+    /** The user says that two voices are one person. */
+    suspend fun sameSpeaker(speaker: Int, other: Int) = mutex.withLock { voices.same(speaker, other); speakersEdited(speaker) }
+
+    private suspend fun speakersEdited(speaker: Int) {
+        val t = current.value ?: return
+        t.speakersChanged()
+        val id = voices.resolve(speaker)
+        savedId?.takeIf { c.transcriptions.get(it) != null }?.let { c.transcriptions.renameSpeaker(it, id, voices.names()[id].orEmpty()) }
+        // while listening the next save follows by itself
+        if (_source.value == null && c.settings.current().saveLiveText) save(t)
+    }
+
+    private fun voiceModel(): ByteBuffer = runCatching {
+        c.context.assets.openFd(VOICE_MODEL).use { f -> FileInputStream(f.fileDescriptor).channel.map(FileChannel.MapMode.READ_ONLY, f.startOffset, f.declaredLength) as ByteBuffer }
+    }.getOrElse {
+        val b = c.context.assets.open(VOICE_MODEL).use { it.readBytes() }
+        ByteBuffer.allocateDirect(b.size).apply { put(b); rewind() }
     }
 
     /** The conversation's saved text is gone from History: forget it here too instead of saving it again. */
@@ -210,10 +263,10 @@ class LiveController(private val c: AppContainer) {
     private fun restart() {
         val source = _source.value
         if (source == null) reset()
-        else { current.value?.clear(); savedId = null; title = newTitle(source) }
+        else { current.value?.clear(); savedId = null; savedSpeakers = emptyList(); title = newTitle(source) }
     }
 
-    private fun reset() { current.value = null; savedId = null; title = "" }
+    private fun reset() { current.value = null; savedId = null; savedSpeakers = emptyList(); title = ""; voices.clear() }
 
     private fun newTitle(source: LiveSource) = (if (source == LiveSource.MICROPHONE) "Live " else "Phone audio ") +
         java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
@@ -249,6 +302,7 @@ class LiveController(private val c: AppContainer) {
     }
 
     companion object {
+        private const val VOICE_MODEL = "speakers/campplus.onnx"
         private const val SAVE_EVERY_MS = 10_000L
         /** Opening the app this long after the last words starts a new conversation. */
         private const val NEW_AFTER_MS = 30 * 60_000L

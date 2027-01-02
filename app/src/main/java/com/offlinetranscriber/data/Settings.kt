@@ -79,6 +79,8 @@ data class AppSettings(
     val alertNames: List<String> = emptyList(),
     /** Show sounds such as music, a doorbell or laughter. */
     val soundLabels: Boolean = true,
+    /** Show who is speaking in live text. */
+    val liveSpeakers: Boolean = true,
     /** Chosen microphone, see [com.offlinetranscriber.audio.Microphones]; empty = Android decides. */
     val microphone: String = "",
     /** Delete live texts after this many days; 0 = keep them. */
@@ -133,6 +135,7 @@ data class AppSettings(
                 listenInBackground = b("listenInBackground", d.listenInBackground),
                 alertNames = m["alertNames"]?.lines()?.filter { it.isNotBlank() } ?: d.alertNames,
                 soundLabels = b("soundLabels", d.soundLabels),
+                liveSpeakers = b("liveSpeakers", d.liveSpeakers),
                 microphone = m["microphone"] ?: d.microphone,
                 keepLiveDays = m["keepLiveDays"]?.toIntOrNull() ?: d.keepLiveDays,
                 tinyDefaultApplied = b("tinyDefaultApplied", d.tinyDefaultApplied),
@@ -173,6 +176,7 @@ data class AppSettings(
             put("listenInBackground", s.listenInBackground.toString())
             put("alertNames", s.alertNames.joinToString("\n"))
             put("soundLabels", s.soundLabels.toString())
+            put("liveSpeakers", s.liveSpeakers.toString())
             put("microphone", s.microphone)
             put("keepLiveDays", s.keepLiveDays.toString())
             put("tinyDefaultApplied", s.tinyDefaultApplied.toString())

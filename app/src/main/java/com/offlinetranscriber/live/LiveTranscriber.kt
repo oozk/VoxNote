@@ -27,6 +27,8 @@ data class LiveParagraph(
     val text: String,
     /** Typed by the user as a reply, not spoken. */
     val typed: Boolean = false,
+    /** Number of the voice, see [Voices]; null = not known. */
+    val speaker: Int? = null,
 )
 
 data class LiveText(
@@ -44,17 +46,37 @@ data class LiveText(
     /** Audio skipped because the device could not keep up. */
     val skippedMs: Long = 0,
     val error: String? = null,
+    /** Who says [partial], as far as known. */
+    val partialSpeaker: Int? = null,
+    /** Names of the voices that have one. */
+    val names: Map<Int, String> = emptyMap(),
 ) {
+    fun nameOf(speaker: Int) = names[speaker] ?: "Speaker $speaker"
+
+    /** The voice to show above paragraph [i], when it is not the one before it. */
+    fun labelAt(i: Int): Int? = paragraphs[i].speaker?.takeIf { it != paragraphs.getOrNull(i - 1)?.speaker }
+
     /** [paragraphs] with the words being spoken right now. */
     fun withPartial(): List<LiveParagraph> {
         if (partial.isBlank()) return paragraphs
         val last = paragraphs.lastOrNull()
         return if (partialContinues && last != null) paragraphs.dropLast(1) + last.copy(raw = last.raw + " " + partial, text = last.text + " " + partial)
-        else paragraphs + LiveParagraph(last?.endMs ?: 0, last?.endMs ?: 0, language ?: "en", partial, partial)
+        else paragraphs + LiveParagraph(last?.endMs ?: 0, last?.endMs ?: 0, language ?: "en", partial, partial, speaker = partialSpeaker)
     }
     val isEmpty get() = paragraphs.isEmpty() && partial.isBlank()
-    fun plain(): String = (paragraphs.map { it.text }.filter { it.isNotBlank() }.joinToString("\n\n") +
-        (if (paragraphs.isEmpty() || partial.isBlank()) "" else if (partialContinues) " " else "\n\n") + partial).trim()
+    val showsNames: Boolean get() = withPartial().mapNotNull { it.speaker }.distinct().let { v -> v.size > 1 || v.any { it in names } }
+
+    /** The text as people read it. Names are left out while only one voice without a name was heard. */
+    fun plain(): String {
+        val all = withPartial()
+        val named = showsNames
+        var before: Int? = null
+        return all.filter { it.text.isNotBlank() }.joinToString("\n\n") { p ->
+            val label = p.speaker?.takeIf { named && it != before }
+            before = p.speaker
+            when { named && p.typed -> "Me: ${p.text}"; label == null -> p.text; else -> "${nameOf(label)}: ${p.text}" }
+        }.trim()
+    }
 }
 
 /**
@@ -74,9 +96,13 @@ class LiveTranscriber(
     @Volatile var polish: (String, String) -> String = { t, _ -> t },
     /** Text of this conversation from before (pause and continue). */
     initial: List<LiveParagraph> = emptyList(),
+    /** Finds out who is speaking; null = not wanted. */
+    private val speakers: SpeakerTracker? = null,
+    /** The voices of this conversation, also those of [initial]. */
+    private val voices: Voices? = speakers?.voices,
 ) {
     private var offsetMs = initial.lastOrNull()?.endMs ?: 0L
-    private val _text = MutableStateFlow(LiveText(initial, language = language))
+    private val _text = MutableStateFlow(LiveText(initial, language = language, names = voices?.names().orEmpty()))
     val text: StateFlow<LiveText> = _text.asStateFlow()
 
     // ---- shared with the audio thread ----
@@ -89,16 +115,21 @@ class LiveTranscriber(
     private val typing = ArrayDeque<String>()
     /** [clear] was called and the worker has not started over yet; what it still publishes is old. */
     private var clearing = false
+    private var regroup = false
 
     // ---- worker thread only ----
-    private class Para(val startMs: Long, var endMs: Long, val language: String, val raw: StringBuilder, var text: String, val typed: Boolean = false) {
-        fun copy() = Para(startMs, endMs, language, StringBuilder(raw), text, typed)
-        fun view() = LiveParagraph(startMs, endMs, language, raw.toString(), text, typed)
+    private class Word(val text: String, val join: Boolean, val from: Long, val to: Long)   // in samples
+    private class Piece(val from: Int, val to: Int, val speaker: Int?, val view: LiveParagraph)
+    /** [words] is empty for text from before this session and for typed text, which stay whole. */
+    private class Para(val startMs: Long, var endMs: Long, val language: String, val raw: StringBuilder, var text: String, val typed: Boolean = false,
+                       val speaker: Int? = null, val words: ArrayList<Word> = ArrayList()) {
+        var pieces: List<Piece> = emptyList()
+        fun copy() = Para(startMs, endMs, language, StringBuilder(raw), text, typed, speaker, ArrayList(words))
     }
     private var lang = language
     private var candidates = candidates
     private val auto get() = candidates.size > 1
-    private val paras = initial.mapTo(ArrayList()) { Para(it.startMs, it.endMs, it.language, StringBuilder(it.raw), it.text, it.typed) }
+    private val paras = initial.mapTo(ArrayList()) { Para(it.startMs, it.endMs, it.language, StringBuilder(it.raw), it.text, it.typed, it.speaker) }
     private var initialCount = initial.size
     private var session: LiveBackend.Session? = null
     private var sessionStart = 0L          // sample position where the session began
@@ -114,7 +145,17 @@ class LiveTranscriber(
 
     private val worker = Thread(::work, "live-transcriber").apply { isDaemon = true }
 
-    fun start() = apply { worker.start() }
+    fun start() = apply {
+        speakers?.onChange = ::speakersChanged
+        speakers?.start()
+        worker.start()
+    }
+
+    /** Somebody was recognised, named or joined with another voice: show the text accordingly. */
+    fun speakersChanged() {
+        synchronized(lock) { if (worker.isAlive) { regroup = true; lock.notifyAll(); return } }
+        publishParagraphs()   // stopped
+    }
 
     /** 16 kHz mono samples of any length. Never blocks on recognition. */
     fun feed(samples: FloatArray) = synchronized(lock) {
@@ -160,7 +201,10 @@ class LiveTranscriber(
 
     /** Ends the stream; [join] waits until the last words are final. */
     fun finish() = synchronized(lock) { ending = true; lock.notifyAll() }
-    fun join(timeoutMs: Long = 0) = worker.join(timeoutMs)
+    fun join(timeoutMs: Long = 0) {
+        worker.join(timeoutMs)
+        if (speakers != null) { speakers.join(5_000); speakersChanged() }
+    }
 
     private fun work() {
         try {
@@ -174,18 +218,22 @@ class LiveTranscriber(
                 var behind = 0
                 var restart = false
                 var typed: List<String> = emptyList()
+                var who = false
                 synchronized(lock) {
-                    while (queue.isEmpty() && request == null && typing.isEmpty() && !clearing && !ending) lock.wait()
+                    while (queue.isEmpty() && request == null && typing.isEmpty() && !clearing && !regroup && !ending) lock.wait()
                     restart = clearing
                     if (restart) startOver()
                     typed = typing.toList()
                     typing.clear()
+                    who = regroup
+                    regroup = false
                     change = request.also { request = null }
                     chunk = take()
                     behind = queued
                 }
                 if (restart) { session?.close(); session = null; session = backend.open(lang); publish { it.copy(ready = true, language = lang) } }
                 typed.forEach(::insertTyped)
+                if (who) publishParagraphs()
                 change?.let { (l, c) ->
                     candidates = c
                     sure = !auto
@@ -193,19 +241,22 @@ class LiveTranscriber(
                     if (l != lang) redo(l)
                 }
                 val x = chunk
-                if (x == null) { if (change == null && typed.isEmpty() && !restart) break else continue }
+                if (x == null) { if (change == null && typed.isEmpty() && !restart && !who) break else continue }
                 publish { it.copy(behindMs = behind * 1000L / SR, skippedMs = skipped * 1000L / SR) }
                 append(x)
+                speakers?.sound(x)
                 handle(session!!.push(x).also { pos += x.size }, live = true)
                 if (auto && blockLen >= checkAt) check(sentenceEnd = false)
             }
             if (auto && blockLen > 0) check(sentenceEnd = true)   // the last sentence may be in another language
             handle(session!!.finish(), live = false)
-            publish { it.copy(partial = "", behindMs = 0) }
+            speakers?.finish()
+            publish { it.copy(partial = "", partialSpeaker = null, behindMs = 0) }
         } catch (t: Throwable) {
             synchronized(lock) { ending = true; clearing = false; queue.clear(); queued = 0 }
             publish { it.copy(partial = "", error = t.message ?: t.javaClass.simpleName) }
         } finally {
+            speakers?.finish()
             session?.close()
             session = null
         }
@@ -222,6 +273,8 @@ class LiveTranscriber(
         offsetMs = -pos * 1000 / SR
         checkAt = FIRST_CHECK
         finishedSentence = false
+        openWords = emptyList()
+        speakers?.clear() ?: voices?.clear()
         saveMark()
     }
 
@@ -251,14 +304,17 @@ class LiveTranscriber(
             is LiveEvent.Pause -> finishedSentence = e.finished
             is LiveEvent.Partial -> {
                 val s = polishPartial(LiveEvents.join(e.words))
-                val goesOn = e.words.isNotEmpty() && !startsParagraph(at(e.words.first().start))
-                publish { it.copy(partial = s, partialContinues = goesOn && typing.isEmpty()) }
+                openWords = e.words.map { placed(it) }
+                openGoesOn = e.words.isNotEmpty() && !startsParagraph(at(e.words.first().start))
+                speakers?.words(emptyList(), openWords.map { it.from..it.to })
+                val who = openSpeaker()
+                publish { it.copy(partial = s, partialSpeaker = who, partialContinues = openGoesOn && typing.isEmpty() && sameVoice(it, who)) }
             }
             is LiveEvent.Commit -> if (e.words.isNotEmpty()) {
                 commit(e.words)
                 val done = finishedSentence || endsSentence(e.words.last().text)
                 finishedSentence = false
-                publish { it.copy(partial = "") }
+                publish { it.copy(partial = "", partialSpeaker = null) }
                 // a switch replaces this block's text and the session, so the remaining events are void
                 if (live && done && auto && check(sentenceEnd = true)) return
                 if (done || blockLen > MAX_BLOCK) settle(sessionStart + (e.words.last().end * SR).toLong())
@@ -268,6 +324,14 @@ class LiveTranscriber(
 
     /** Time in the conversation (ms) of a second in the session. */
     private fun at(second: Double) = offsetMs + sessionStart * 1000 / SR + (second * 1000).toLong()
+
+    private fun placed(w: LiveWord) = Word(w.text, w.join, sessionStart + (w.start * SR).toLong(), sessionStart + (w.end * SR).toLong())
+
+    private var openWords: List<Word> = emptyList()
+    private var openGoesOn = false
+
+    private fun openSpeaker(): Int? = openWords.lastOrNull()?.let { speakers?.voiceAt((it.from + it.to) / 2) }
+    private fun sameVoice(t: LiveText, who: Int?) = who == null || t.paragraphs.lastOrNull()?.speaker.let { it == null || it == who }
 
     private fun startsParagraph(startMs: Long): Boolean {
         val last = paras.lastOrNull()?.takeIf { paras.size > initialCount } ?: return true
@@ -283,7 +347,10 @@ class LiveTranscriber(
             raw.append(s)
             endMs = maxOf(endMs, end)
         }
-        p.text = polish(p.raw.toString(), lang)
+        words.mapTo(p.words) { placed(it) }
+        openWords = emptyList()
+        speakers?.words(words.map { w -> placed(w).let { it.from..it.to } }, emptyList())
+        if (speakers == null) p.text = polish(p.raw.toString(), lang)
         publishParagraphs()
     }
 
@@ -352,6 +419,7 @@ class LiveTranscriber(
         paras.addAll(typed)
         lang = language
         finishedSentence = false
+        openWords = emptyList()
         session = backend.open(language)
         sessionStart = blockStart
         pos = blockStart
@@ -368,14 +436,43 @@ class LiveTranscriber(
         }
     }
 
-    private fun publishParagraphs() {
-        // finished paragraphs are reused, so long conversations stay cheap
-        val old = _text.value.paragraphs
-        val list = paras.mapIndexed { i, p ->
-            old.getOrNull(i)?.takeIf { it.startMs == p.startMs && it.endMs == p.endMs && it.language == p.language && it.raw.length == p.raw.length && it.text == p.text } ?: p.view()
+    private var grouped = -1   // version of [voices] that the paragraphs were divided with
+
+    private fun publishParagraphs() = synchronized(paras) {
+        val version = voices?.version ?: 0
+        val names = voices?.names().orEmpty()
+        // who said what settles within half a minute, except when voices are joined
+        val settled = offsetMs + pos * 1000 / SR - 60_000
+        val list = paras.flatMap { p ->
+            if (p.pieces.isEmpty() || version != grouped || p.endMs > settled) p.pieces = pieces(p)
+            p.pieces.map { it.view }
         }
-        // replies that the worker has not placed yet stay at the end
-        publish { it.copy(paragraphs = typing.fold(list) { l, s -> l + typedView(s, l) }) }
+        grouped = version
+        val who = openSpeaker()
+        publish {
+            // finished paragraphs are reused, so long conversations stay cheap
+            val same = list.mapIndexed { i, v -> it.paragraphs.getOrNull(i)?.takeIf { o -> o == v } ?: v }
+            // replies that the worker has not placed yet stay at the end
+            val t = it.copy(paragraphs = typing.fold(same) { l, s -> l + typedView(s, l) }, names = names)
+            if (t.partial.isEmpty()) t else t.copy(partialSpeaker = who, partialContinues = openGoesOn && typing.isEmpty() && sameVoice(t, who))
+        }
+    }
+
+    /** A paragraph as it is shown: in parts when more than one person spoke. */
+    private fun pieces(p: Para): List<Piece> {
+        if (p.words.isEmpty() || speakers == null) {
+            val v = LiveParagraph(p.startMs, p.endMs, p.language, p.raw.toString(), p.text, p.typed, p.speaker?.let { voices?.resolve(it) ?: it })
+            return listOf(Piece(0, 0, v.speaker, v))
+        }
+        val w = p.words
+        val turns = SpeakerTurns.split(w.map { SpeakerTurns.Word(it.from, it.to, endsSentence(it.text), speakers.voiceAt((it.from + it.to) / 2)) })
+        return turns.map { t ->
+            p.pieces.firstOrNull { it.from == t.from && it.to == t.to && it.speaker == t.speaker } ?: run {
+                val raw = LiveEvents.join(w.subList(t.from, t.to).map { LiveWord(it.text, 0.0, 0.0, it.join) })
+                val ms = { x: Long -> offsetMs + x * 1000 / SR }
+                Piece(t.from, t.to, t.speaker, LiveParagraph(ms(w[t.from].from), ms(w[t.to - 1].to), p.language, raw, polish(raw, p.language), speaker = t.speaker))
+            }
+        }
     }
 
     private fun publish(f: (LiveText) -> LiveText) = synchronized(lock) { if (!clearing) _text.value = f(_text.value) }

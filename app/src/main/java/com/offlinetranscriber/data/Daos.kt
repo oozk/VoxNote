@@ -260,3 +260,21 @@ interface ModeDao {
     @Query("DELETE FROM modes WHERE id = :id")
     suspend fun delete(id: Long)
 }
+
+@Dao
+interface VoiceDao {
+    @Query("SELECT * FROM voices ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<VoiceEntity>>
+
+    @Query("SELECT * FROM voices")
+    suspend fun all(): List<VoiceEntity>
+
+    @Upsert
+    suspend fun put(v: VoiceEntity): Long
+
+    @Query("UPDATE voices SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
+    @Query("DELETE FROM voices WHERE id = :id")
+    suspend fun delete(id: Long)
+}
