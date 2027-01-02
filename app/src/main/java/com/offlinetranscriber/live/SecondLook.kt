@@ -136,7 +136,7 @@ class SecondLook {
         return out
     }
 
-    /** Two people in one chunk are two people, also when their voices are alike. */
+    /** Two people in one chunk are two people, also when their voices are alike, unless that fits much worse. */
     private fun assign(c: Chunk, groups: List<Sum>) {
         val p = c.parts.filter { it.print != null }
         c.parts.forEach { it.group = -1 }
@@ -146,8 +146,7 @@ class SecondLook {
         val now = IntArray(p.size)
         fun go(i: Int, used: Long, score: Float) {
             if (i == p.size) { if (score > best) { best = score; for (k in p.indices) p[k].group = now[k] }; return }
-            for (g in groups.indices) if (used shr (g and 63) and 1L == 0L) { now[i] = g; go(i + 1, used or (1L shl (g and 63)), score + like[i][g]) }
-            if (p.size - i > groups.size - java.lang.Long.bitCount(used)) { now[i] = groups.indices.maxByOrNull { like[i][it] }!!; go(i + 1, used, score + like[i][now[i]] - 2) }
+            for (g in groups.indices) { now[i] = g; go(i + 1, used or (1L shl (g and 63)), score + like[i][g] - if (used shr (g and 63) and 1L == 0L) 0f else TWICE) }
         }
         go(0, 0, 0f)
     }
@@ -208,6 +207,7 @@ class SecondLook {
         const val UNLIKE = 0.45f
         /** The more somebody said, the more they may sound like another. */
         const val MORE = 0.15f
+        const val TWICE = 0.2f
         const val MOST = 1200
     }
 }

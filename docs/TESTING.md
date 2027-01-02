@@ -110,9 +110,9 @@ the time on one core of a computer. Almost all of this is English. The model was
 
 | | Right before | Right after | Number of people wrong by |
 |---|---|---|---|
-| Meetings it was tuned on | 93.4 % | 95 % | 0.2 |
-| Other meetings | 90.1 % | 94 % | 0.5 |
-| Talk shows | 97.1 % | 97.0 % | 0.4 |
+| Meetings it was tuned on | 93.4 % | 95.8 % | 0.2 |
+| Other meetings | 90.1 % | 94.1 % | 0.5 |
+| Talk shows | 97.2 % | 97.4 % | 0.4 |
 
 After the first minute of a meeting 92.5 instead of 86.1 % is right. **Talking at once** is found in about half of the time it happens (46 to 58 %);
 when it is marked, that is right 87 to 88 % of the time. Short interjections are not marked.
