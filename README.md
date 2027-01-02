@@ -52,7 +52,7 @@ Copyright © 2026–2027 Onur Ozkan. All rights reserved. Developer and owner of
 This covers VoxNote's own code, screens, texts and documentation. The parts below were made by others and keep their own licences; the app
 lists them under Settings › About VoxNote › Copyright and licences (`ui/LegalScreen.kt`, update it when a library or model is added).
 
-Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and hunspell dictionaries, see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model by Google, Apache 2.0. Voices: CAM++ from 3D-Speaker, Apache 2.0, and segmentation 3.0 by pyannote, MIT, run by ONNX Runtime, MIT. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
+Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), hunspell dictionaries and, for German, [german-wordlist](https://github.com/enz/german-wordlist) (CC0), see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model by Google, Apache 2.0. Voices: CAM++ from 3D-Speaker, Apache 2.0, and segmentation 3.0 by pyannote, MIT, run by ONNX Runtime, MIT. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
 `*/src/main/cpp/third_party/`). Models you download carry their own licences: Whisper is MIT,
 Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. Test audio:
 `app/src/test/resources/README.md`.

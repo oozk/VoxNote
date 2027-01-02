@@ -54,7 +54,7 @@ jobs:
         if: success() && github.ref == 'refs/heads/voice-register'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: mac-2.4   # one for each version, so that a download that is going on does not break
+          TAG: mac-2.4.1   # one for each version, so that a download that is going on does not break
         run: |
           cp mac/build/compose/binaries/main/dmg/*.dmg "out/VoxNote-${{ matrix.chip }}.dmg"
           cp out/live.png "out/screenshot-${{ matrix.chip }}.png"
