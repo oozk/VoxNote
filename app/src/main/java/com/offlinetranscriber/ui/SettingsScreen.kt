@@ -2,14 +2,20 @@ package com.offlinetranscriber.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,10 +24,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.offlinetranscriber.BuildConfig
+import com.offlinetranscriber.audio.Microphones
 import com.offlinetranscriber.data.AppSettings
 import com.offlinetranscriber.data.BoostLevel
 import com.offlinetranscriber.data.PerformanceMode
@@ -30,6 +41,25 @@ import com.offlinetranscriber.export.ExportFormat
 import com.offlinetranscriber.util.DeviceInfo
 import com.offlinetranscriber.util.Languages
 import kotlinx.coroutines.launch
+
+/** Names that make the phone vibrate. */
+@Composable
+private fun NameAlerts(names: List<String>, onChange: (List<String>) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    fun add() { val n = name.trim(); if (n.isNotEmpty() && names.none { it.equals(n, true) }) onChange(names + n); name = "" }
+    Column {
+        Text("Vibrate when a name is said", style = MaterialTheme.typography.bodyLarge)
+        names.forEach { n ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(n, Modifier.weight(1f))
+                TextButton(onClick = { onChange(names - n) }) { Text("Remove") }
+            }
+        }
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Your name, for example") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
+            trailingIcon = { TextButton(onClick = { add() }, enabled = name.isNotBlank()) { Text("Add") } })
+    }
+}
 
 @Composable
 fun SettingsScreen() {
@@ -47,9 +77,21 @@ fun SettingsScreen() {
         AppTopBar("Settings")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionCard("Live transcription") {
+                LabeledSwitch("Start listening when the app opens", null, st.listenOnOpen, { v -> set { it.copy(listenOnOpen = v) } })
+                LabeledSwitch("Keep listening in the background", "Goes on when you open another app or the screen is off. A notification with a Stop button stays visible.",
+                    st.listenInBackground, { v -> set { it.copy(listenInBackground = v) } })
+                val ctx = LocalContext.current
+                val mics = remember { Microphones.list(ctx) }
+                Chooser("Microphone", listOf("" to "Automatic") + mics, (listOf("" to "Automatic") + mics).firstOrNull { it.first == st.microphone } ?: (st.microphone to "Automatic (chosen one is not connected)"),
+                    { it.second }, { m -> set { it.copy(microphone = m.first) } })
+                Text("A new choice counts from the next start. Connect a headset or USB microphone first to see it here.", style = MaterialTheme.typography.bodySmall)
+                LabeledSwitch("Show sounds", "Names sounds such as music, a doorbell, an alarm or laughter. Counts from the next start.", st.soundLabels, { v -> set { it.copy(soundLabels = v) } })
+                NameAlerts(st.alertNames) { n -> set { it.copy(alertNames = n) } }
                 LabeledSwitch("Keep the text in History", "Only text is kept. Live audio is never saved.", st.saveLiveText, { v -> set { it.copy(saveLiveText = v) } })
+                if (st.saveLiveText) Chooser("Delete live texts automatically", listOf(0, 1, 3, 7, 30, 90), st.keepLiveDays,
+                    { if (it == 0) "Never" else if (it == 1) "After 1 day" else "After $it days" }, { d -> set { it.copy(keepLiveDays = d) } })
                 Text("Text size: ${st.liveTextSize}", style = MaterialTheme.typography.bodyLarge)
-                Slider(st.liveTextSize.toFloat(), { v -> set { it.copy(liveTextSize = v.toInt()) } }, valueRange = 16f..56f)
+                Slider(st.liveTextSize.toFloat(), { v -> set { it.copy(liveTextSize = v.toInt()) } }, valueRange = 16f..72f)
                 Text("Language, My Vocabulary and filler-word settings also apply to live text.", style = MaterialTheme.typography.bodySmall)
             }
             SectionCard("Transcription") {

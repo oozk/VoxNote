@@ -4,4 +4,6 @@
     <string name="voice_service_label">VoxNote (on-device)</string>
     <string name="widget_description">Start live transcription with one tap</string>
     <string name="tile_label">VoxNote live</string>
+    <string name="accessibility_summary">Live speech to text</string>
+    <string name="accessibility_description">Opens VoxNote and starts writing down what people say, on this phone and without internet.</string>
 </resources>

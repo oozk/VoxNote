@@ -23,8 +23,8 @@ android {
         applicationId = "com.offlinetranscriber"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 4
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -81,7 +81,7 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += "gzip" }   // language packs are compressed already
+    androidResources { noCompress += listOf("gzip", "tflite") }   // language packs are compressed already
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         jniLibs.useLegacyPackaging = false
@@ -137,6 +137,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.ai.edge.litert:litert:1.4.2")   // runs the sound labels model
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")   // the real one; android.jar only has stubs

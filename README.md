@@ -4,7 +4,7 @@ Native Android app (Kotlin + Jetpack Compose + Rust/C++) that shows what people 
 like Google's Live Transcribe, but **entirely on the device**. It is based on
 [TinyASR](https://github.com/dkaraush/tinyasr), the small streaming speech recogniser released by Telegram.
 
-* **Live, not recorded.** Open the app, tap Listen, and words appear while you speak. Microphone audio is never
+* **Live, not recorded.** Open the app and words appear while people speak. Microphone audio is never
   written to storage; only the text is saved (and that can be turned off).
 * **No internet permission.** The APK does not request `android.permission.INTERNET`, so Android
   itself blocks every network socket from the app. No analytics, ads, accounts or cloud backup.
@@ -18,6 +18,7 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 | Area | What's included |
 |---|---|
 | Live | **TinyASR**: streaming text with punctuation, large adjustable type, automatic switching between your languages, My Vocabulary while speaking, works with the screen off. Also for **audio played by other apps** (Android 10+) |
+| As in Live Transcribe | Listens as soon as the app opens; **Clear** and **Hold**; pinch to change the text size; **typed replies**, shown large or read aloud; **vibrates when a name is said**; **sound labels** (music, doorbell, alarm, laughter and more); choice of microphone; search through all saved text; automatic deletion after some days; opens from Android's accessibility button. Not possible here: 120 languages, sign language, and a second screen on foldables |
 | Languages | Bundled: English, Dutch, French, German, Turkish, and the others in the same packs (Ukrainian, Russian, Swedish, Norwegian, Danish, Icelandic, Afrikaans, Azerbaijani). More packs (75 languages in all) can be imported |
 | Optional engines | For audio files and dictation, when you import a model. **whisper.cpp v1.9.5**: GGML Whisper tiny to large-v3-turbo, keyword boost, Silero VAD. **transcribe.cpp 0.4.2**: GGUF Parakeet (fast, 25 European languages), Moonshine, SenseVoice, Canary, Whisper GGUF and more. CPU, configurable threads and quality, auto or manual language |
 | Long audio | Chunks cut at pauses, progress and ETA, cancel, resume after interruption, foreground service |
@@ -43,7 +44,7 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 
 ## Licences
 
-App code: yours. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
+App code: yours. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model and LiteRT by Google, Apache 2.0. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
 `*/src/main/cpp/third_party/`). Models you download carry their own licences: Whisper is MIT,
 Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. Test audio:
 `app/src/test/resources/README.md`.

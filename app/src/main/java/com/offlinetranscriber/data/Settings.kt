@@ -71,6 +71,18 @@ data class AppSettings(
     val liveTextSize: Int = 28,
     /** Keep the text of live transcriptions in History (audio is never kept). */
     val saveLiveText: Boolean = true,
+    /** Start listening when the app is opened. */
+    val listenOnOpen: Boolean = true,
+    /** Go on listening when another app is opened or the screen is off. */
+    val listenInBackground: Boolean = true,
+    /** Vibrate when someone says one of these names. */
+    val alertNames: List<String> = emptyList(),
+    /** Show sounds such as music, a doorbell or laughter. */
+    val soundLabels: Boolean = true,
+    /** Chosen microphone, see [com.offlinetranscriber.audio.Microphones]; empty = Android decides. */
+    val microphone: String = "",
+    /** Delete live texts after this many days; 0 = keep them. */
+    val keepLiveDays: Int = 0,
     /** TinyASR was made the default model once; later choices of the user are respected. */
     val tinyDefaultApplied: Boolean = false,
 ) {
@@ -117,6 +129,12 @@ data class AppSettings(
                 myLanguages = m["myLanguages"]?.split(',')?.filter { it.isNotBlank() } ?: d.myLanguages,
                 liveTextSize = m["liveTextSize"]?.toIntOrNull() ?: d.liveTextSize,
                 saveLiveText = b("saveLiveText", d.saveLiveText),
+                listenOnOpen = b("listenOnOpen", d.listenOnOpen),
+                listenInBackground = b("listenInBackground", d.listenInBackground),
+                alertNames = m["alertNames"]?.lines()?.filter { it.isNotBlank() } ?: d.alertNames,
+                soundLabels = b("soundLabels", d.soundLabels),
+                microphone = m["microphone"] ?: d.microphone,
+                keepLiveDays = m["keepLiveDays"]?.toIntOrNull() ?: d.keepLiveDays,
                 tinyDefaultApplied = b("tinyDefaultApplied", d.tinyDefaultApplied),
             )
         }
@@ -151,6 +169,12 @@ data class AppSettings(
             put("myLanguages", s.myLanguages.joinToString(","))
             put("liveTextSize", s.liveTextSize.toString())
             put("saveLiveText", s.saveLiveText.toString())
+            put("listenOnOpen", s.listenOnOpen.toString())
+            put("listenInBackground", s.listenInBackground.toString())
+            put("alertNames", s.alertNames.joinToString("\n"))
+            put("soundLabels", s.soundLabels.toString())
+            put("microphone", s.microphone)
+            put("keepLiveDays", s.keepLiveDays.toString())
             put("tinyDefaultApplied", s.tinyDefaultApplied.toString())
         }
     }

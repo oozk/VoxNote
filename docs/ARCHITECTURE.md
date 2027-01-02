@@ -36,6 +36,20 @@ including against the real native library.
 * **Saving.** Text is saved to History every 10 s and at stop, unless turned off. Edits made there are kept.
 * A loaded language pack uses about 120 MB. Up to two idle packs stay loaded for quick switching.
 
+**Opening the app.** `MainActivity` tells an opening apart from turning the phone and from coming back from VoxNote's own
+file picker or share list; only an opening starts the microphone. More than 30 minutes after the last words it starts a
+new conversation.
+
+**Deleting and clearing.** `LiveTranscriber.clear()` empties the text at once, drops waiting audio and opens a new
+recogniser session, so nothing said before comes back. `LiveController` also does this when the text it is saving is
+deleted in History; before 2.1 the next save brought such a text back.
+
+**Typed replies** are paragraphs with `typed = true`, saved as speaker "Me". While one is read aloud the microphone is
+ignored. Only offline voices of the phone are used, because the voice belongs to another app that may have internet access.
+
+**Sound labels.** `SoundLabels` runs YAMNet (LiteRT, 4 MB, 1 thread, background priority) on 0.975 s windows, twice a
+second. `SoundChoice` maps its 521 classes to 24 names, each with its own limit. Labels are shown, never saved.
+
 ## Optional inference engines
 * **whisper.cpp** (module `app`, `libtranscriber_jni.so`) runs Whisper GGML `.bin` files. It supports
   the prompt, the decoder keyword boost, Silero VAD and per-segment confidence.

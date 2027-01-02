@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.offlinetranscriber.AppContainer
 import com.offlinetranscriber.OfflineTranscriberApp
+import com.offlinetranscriber.live.LiveSource
+import com.offlinetranscriber.live.LiveText
+import com.offlinetranscriber.live.LiveTranscriptionService
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -29,8 +32,33 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     val busy = MutableStateFlow<BusyState?>(null)
     val messages = Channel<String>(Channel.BUFFERED)
 
-    /** Set by the Quick Settings tile and the widget; the live screen starts listening and clears it. */
+    /** Set when the app is opened; the live screen starts listening and clears it. */
     val startListening = MutableStateFlow(false)
+
+    /** The text as it was when the user tapped Hold, null = follow the speech. */
+    val held = MutableStateFlow<LiveText?>(null)
+
+    /** The activity is being recreated (the phone was turned), so the app is not being opened. */
+    var recreating = false
+
+    fun opened() {
+        viewModelScope.launch { if (container.settings.current().listenOnOpen && container.live.source.value == null) startListening.value = true }
+    }
+
+    /** Another app is on screen or the phone is locked. */
+    fun left() {
+        startListening.value = false
+        viewModelScope.launch {
+            if (container.live.source.value == LiveSource.MICROPHONE && !container.settings.current().listenInBackground) LiveTranscriptionService.stop(container.context)
+        }
+    }
+
+    fun applyRetention() {
+        viewModelScope.launch {
+            val days = container.settings.current().keepLiveDays
+            if (days > 0) container.transcriptions.deleteLiveBefore(System.currentTimeMillis() - days * 86_400_000L)
+        }
+    }
 
     fun navigate(route: String) { _routes.trySend(route) }
 

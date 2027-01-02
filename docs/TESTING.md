@@ -16,7 +16,8 @@
 | `NativeEngineHostTest` | **the real JNI + whisper.cpp code and a real model**: auto language detection, JFK transcription, token counting, prompt and boost, a 72 s file in 3 chunks with continuous timestamps, cancellation, **Silero VAD** (8 s of leading silence skipped, timestamps preserved), segment confidence |
 | `TextCleanupTest`, `EnergyEndpointerTest`, `GgufInspectorTest`, `SpeakerAndVocabularyTest` | filler removal (language-gated), stutters, replacements, the language starter; speech start/end, noisy backgrounds, timeouts, silence trimming; GGUF classification (speech, speaker, LLM, damaged); speaker assignment; vocabulary following engine capabilities |
 | `TranscribeCppHostTest` (native) | **real transcribe.cpp JNI**: Parakeet transcribes JFK, GGUF inspection of real files, Sortformer separates two voices |
-| `LiveTranscriberTest` | live text with a scripted recogniser: partial and final words, paragraphs, switching language without losing text, unsure detection, long silence, a phone that is too slow, pause and continue, engine failure, vocabulary on live text |
+| `LiveControllerTest` | real recogniser and database: deleting History while listening, after a stop, Clear, typed replies, not hearing its own voice |
+| `LiveTranscriberTest` | live text with a scripted recogniser: partial and final words, paragraphs, switching language without losing text, unsure detection, long silence, a phone that is too slow, pause and continue, engine failure, vocabulary on live text, clear, typed replies, name alerts, sound label choice |
 | `TinyAsrHostTest` (native) | **the real TinyASR library and models**: text grows while JFK speaks, an English–Dutch–English conversation, audio files, importing a language pack |
 | `ShareFilesTest` | the files Google Drive, OneDrive or mail receive from *Share*, several at once, equal titles; Excel encodings of an imported word list |
 | `EndToEndPipelineTest` (Robolectric + native) | import model, verify, import audio, transcribe with vocabulary, suggestions, export; cancel mid-run then resume without duplicates |
@@ -67,12 +68,20 @@ it as an indication.
 | German | 6.9 % | 7.3 % (5 languages) | 0 of 12 |
 | Turkish | 11.3 % | 10.8 % | 0 of 12 |
 
+## Measured sound labels
+The limits in `SoundChoice` were set on 300 clips of [ESC-50](https://github.com/karolpiczak/ESC-50) (6 of each kind): dogs, cats, sirens,
+snoring and toilet flushes 6 of 6, knocking, alarm clocks, rain and birds about 5 of 6, baby crying 5 of 6 as crying or laughter;
+laughing only 2 of 6 and sneezing 2 of 6. On 360 FLEURS speech clips (63 minutes) one false label appeared.
+These are the same clips the limits were chosen on, so expect a little less in practice.
+
 ## On-device checklist (airplane mode)
 Turn on **airplane mode** (Wi-Fi and mobile data off) before step 1.
 
 1. Open VoxNote → Listen → speak: words appear while you speak. Switch between two of *My languages*. Turn the screen off and on. Stop → the text is in History.
 1. Models → Import `ggml-base.en.bin` (or any model) from Downloads → *Compatible · verified*.
-2. Live: pause, then listen again → the conversation continues. Share, copy, New.
+2. Live: pause, then listen again → the conversation continues. Share, copy, Clear, Hold, Type (show large, read aloud).
+   Close the app and open it → it listens at once. Turn the phone after Stop → it does not start by itself.
+   Delete all history while listening → the screen is empty and new words appear.
 3. Audio files → choose an MP3/M4A file → START → progress, part x/y and ETA → open the transcript.
 4. Share an audio file from a file manager to Offline Transcriber → it imports and opens the Audio files screen.
 5. My Vocabulary → paste the 9-term list from the spec → *9 new* → add. Import a CSV. Export CSV.

@@ -28,7 +28,13 @@ class LiveTranscriptionService : LifecycleService() {
         private const val CHANNEL = "live"
         private const val NOTIFICATION_ID = 2
 
-        fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, LiveTranscriptionService::class.java))
+        private const val EXTRA_OPENED = "opened"
+
+        /** [opened]: because the app was opened, not because the user tapped the button. */
+        fun start(context: Context, opened: Boolean = false) {
+            // Android refuses this when the app has just left the screen; the next opening starts it then
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, LiveTranscriptionService::class.java).putExtra(EXTRA_OPENED, opened)) }
+        }
         fun stop(context: Context) { context.startService(Intent(context, LiveTranscriptionService::class.java).setAction(ACTION_STOP)) }
     }
 
@@ -47,9 +53,10 @@ class LiveTranscriptionService : LifecycleService() {
         if (mic != null || starting) return START_NOT_STICKY
         starting = true
         lifecycleScope.launch {
-            val ok = runCatching { live.begin(LiveSource.MICROPHONE) }.onFailure { live.problem.value = it.message }.getOrDefault(false)
+            val ok = runCatching { live.begin(LiveSource.MICROPHONE, intent?.getBooleanExtra(EXTRA_OPENED, false) == true) }.onFailure { live.problem.value = it.message }.getOrDefault(false)
             if (!ok) { starting = false; close(); return@launch }
-            val m = MicCapture(onFrames = live::feed, onError = { e -> live.problem.value = e; lifecycleScope.launch { finish() } })
+            val container = (application as OfflineTranscriberApp).container
+            val m = MicCapture(this@LiveTranscriptionService, container.settings.current().microphone, onFrames = live::feed, onError = { e -> live.problem.value = e; lifecycleScope.launch { finish() } })
             if (!m.start()) {
                 live.problem.value = "The microphone could not be opened. Is another app using it?"
                 finish()

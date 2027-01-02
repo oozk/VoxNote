@@ -46,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -75,7 +76,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
-fun TranscriptScreen(id: Long) {
+fun TranscriptScreen(id: Long, find: String = "") {
     val app = LocalApp.current
     val c = app.appVm.container
     val ctx = LocalContext.current
@@ -85,8 +86,8 @@ fun TranscriptScreen(id: Long) {
     val suggestions by remember(id) { c.transcriptions.observeSuggestions(id) }.collectAsStateWithLifecycle(emptyList())
     val settings by c.settings.settings.collectAsStateWithLifecycle(null)
 
-    var query by remember { mutableStateOf("") }
-    var showSearch by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf(find) }
+    var showSearch by remember { mutableStateOf(find.isNotEmpty()) }
     var showTimestamps by remember { mutableStateOf(true) }
     var editing by remember { mutableStateOf<SegmentEntity?>(null) }
     var showReplace by remember { mutableStateOf(false) }
@@ -97,6 +98,14 @@ fun TranscriptScreen(id: Long) {
     var menu by remember { mutableStateOf(false) }
     var speakerMenu by remember { mutableStateOf<SegmentEntity?>(null) }
     val listState = rememberLazyListState()
+    // opened from a search in History: show the first place with the searched words
+    var jumped by rememberSaveable { mutableStateOf(find.isEmpty()) }
+    LaunchedEffect(segments.isNotEmpty()) {
+        if (!jumped && segments.isNotEmpty()) {
+            jumped = true
+            segments.indexOfFirst { it.text.contains(find, true) }.takeIf { it >= 0 }?.let { listState.scrollToItem(it + 1) }
+        }
+    }
     val player = rememberPlayer(job?.audioPath)
 
     val pending = suggestions.filter { it.status == SuggestionStatus.PENDING }

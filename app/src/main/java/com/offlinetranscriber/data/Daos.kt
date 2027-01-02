@@ -140,6 +140,9 @@ interface TranscriptionDao {
     @Query("DELETE FROM transcriptions")
     suspend fun deleteAll()
 
+    @Query("SELECT id FROM transcriptions WHERE audioPath = '' AND updatedAt < :time")
+    suspend fun liveBefore(time: Long): List<Long>
+
     /** First segment text of each transcription, used for history previews. */
     @Query(
         """SELECT transcriptionId AS id, GROUP_CONCAT(text, ' ') AS preview FROM
@@ -151,6 +154,8 @@ interface TranscriptionDao {
 
 data class TranscriptPreview(val id: Long, val preview: String?)
 
+data class SegmentText(val transcriptionId: Long, val text: String)
+
 @Dao
 interface SegmentDao {
     @Query("SELECT * FROM segments WHERE transcriptionId = :tid ORDER BY position")
@@ -158,6 +163,9 @@ interface SegmentDao {
 
     @Query("SELECT * FROM segments WHERE transcriptionId = :tid ORDER BY position")
     suspend fun forTranscription(tid: Long): List<SegmentEntity>
+
+    @Query("SELECT transcriptionId, text FROM segments")
+    suspend fun texts(): List<SegmentText>
 
     @Query("SELECT COALESCE(MAX(position), -1) FROM segments WHERE transcriptionId = :tid")
     suspend fun maxPosition(tid: Long): Int

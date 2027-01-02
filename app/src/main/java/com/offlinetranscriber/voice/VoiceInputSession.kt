@@ -85,7 +85,7 @@ class VoiceInputSession(
             if (settings.pauseOtherAudio) focus.pause()
             // warm the model up while the user speaks
             val modelJob = launch(Dispatchers.IO) { runCatching { loadEngine() } }
-            mic = MicCapture(onFrames = { f ->
+            mic = MicCapture(c.context, settings.microphone, onFrames = { f ->
                 if (stopped.get()) return@MicCapture
                 synchronized(samples) { samples.add(f); totalSamples += f.size }
                 when (endpointer.push(f)) {

@@ -39,6 +39,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         val t = (old ?: TranscriptionEntity(title = title, audioPath = "", modelName = "TinyASR live")).copy(
             status = JobStatus.COMPLETED, progress = 1f, audioDurationMs = paragraphs.lastOrNull()?.endMs ?: 0,
             languageDetected = paragraphs.groupingBy { it.language }.eachCount().maxByOrNull { it.value }?.key?.let { com.offlinetranscriber.live.TinyLang.base(it) },
+            speakerNames = (old?.speakerNames.orEmpty()).let { n -> if (n.isEmpty() && paragraphs.any { it.typed }) "$TYPED_SPEAKER=Me" else n },
             vocabularyNote = if (terms.isEmpty()) "No vocabulary used." else "${terms.size} vocabulary terms (TinyASR).",
             updatedAt = System.currentTimeMillis())
         val tid = if (old == null) jobs.insert(t) else { jobs.update(t); old.id }
@@ -48,11 +49,12 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         stored.drop(same).forEach { segments.delete(it.id) }
         val fresh = paragraphs.drop(same)
         val ids = segments.insertAll(fresh.mapIndexed { i, p ->
-            SegmentEntity(transcriptionId = tid, position = same + i, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text)
+            SegmentEntity(transcriptionId = tid, position = same + i, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text,
+                speaker = if (p.typed) TYPED_SPEAKER else null)
         })
         if (terms.isNotEmpty() && fresh.isNotEmpty()) {
             val engine = CorrectionEngine(terms)
-            val s = fresh.flatMapIndexed { i, p -> engine.analyze(i, p.text).first.map { g ->
+            val s = fresh.flatMapIndexed { i, p -> if (p.typed) emptyList() else engine.analyze(i, p.text).first.map { g ->
                 SuggestionEntity(transcriptionId = tid, segmentId = ids[i], startOffset = g.start, endOffset = g.end, original = g.original,
                     replacement = g.replacement, termId = g.termId, confidence = g.confidence, kind = g.kind.name)
             } }
@@ -134,6 +136,14 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         if (t.audioPath.isNotEmpty()) File(t.audioPath).delete()
         t.pcmPath?.let { p -> if (p != t.audioPath) File(p).delete() }
     }
+
+    /** Ids of the texts that contain [query], looking through all of each text. */
+    suspend fun search(query: String): Set<Long> = withContext(Dispatchers.IO) {
+        segments.texts().filter { it.text.contains(query, ignoreCase = true) }.mapTo(HashSet()) { it.transcriptionId }
+    }
+
+    /** Deletes live texts that were last changed before [time]. Audio files the user added stay. */
+    suspend fun deleteLiveBefore(time: Long) = jobs.liveBefore(time).forEach { delete(it) }
 
     // ---------- speakers ----------
 
@@ -232,6 +242,9 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
     }
 
     companion object {
+        /** Marks typed replies in a saved live text. */
+        const val TYPED_SPEAKER = 1
+
         fun findRegex(find: String, matchCase: Boolean, wholeWord: Boolean): Regex {
             val p = Regex.escape(find).let { if (wholeWord) "(?<![\\p{L}\\p{N}])$it(?![\\p{L}\\p{N}])" else it }
             return if (matchCase) Regex(p) else Regex(p, setOf(RegexOption.IGNORE_CASE))

@@ -184,6 +184,60 @@ class LiveTranscriberTest {
         assertEquals("en1. Thermo Fisher.", t.say(2, 9).end().plain())
     }
 
+    @Test fun clearStartsOverWhileListening() {
+        val t = LiveTranscriber(FakeBackend({ "en" }), "en", listOf("en")).start().say(1, 9, 2)
+        waitFor("half a sentence") { t.text.value.partial == "en2" }
+        t.clear()
+        assertTrue(t.text.value.isEmpty)   // at once
+        waitFor("ready again") { t.text.value.ready }
+        val r = t.say(3, 9).end()
+        assertEquals(listOf("en3."), r.paragraphs.map { it.text })   // "en2" does not come back
+        assertEquals(100L, r.paragraphs.single().startMs)            // and the time starts again
+    }
+
+    @Test fun clearWhileBehindDropsWhatWasSaidBefore() {
+        val b = FakeBackend({ "en" }).apply { blocked = true }
+        val t = LiveTranscriber(b, "en", listOf("en")).start().say(1, 2, 9)
+        waitFor("busy") { t.waitingMs < 3000 }
+        t.clear()
+        t.say(4, 9)
+        synchronized(b.gate) { b.blocked = false; (b.gate as Object).notifyAll() }
+        assertEquals("en4.", t.end().plain())
+    }
+
+    @Test fun typedRepliesStayInPlaceAlsoWhenTheLanguageChanges() {
+        var spoken = "en"
+        val t = LiveTranscriber(FakeBackend({ spoken }), "en", listOf("en", "nl")).start().say(1, 2, 3, 9)
+        waitFor("English sentence") { t.text.value.paragraphs.size == 1 }
+        t.addTyped("Hello, 5 minutes please")
+        waitFor("typed") { t.text.value.paragraphs.size == 2 }
+        spoken = "nl"
+        val r = t.say(4, 5, 6, 9).end()
+        assertEquals(listOf("en1 en2 en3.", "Hello, 5 minutes please", "nl4 nl5 nl6."), r.paragraphs.map { it.text })
+        assertEquals(listOf(false, true, false), r.paragraphs.map { it.typed })
+    }
+
+    @Test fun nameAlert() {
+        val a = NameAlert(listOf("Onur", "Jan de Wit"))
+        fun p(s: String, typed: Boolean = false) = LiveParagraph(0, 1, "en", s, s, typed)
+        val old = p("Onur was here.")
+        assertFalse(a.heard(LiveText(listOf(old)), 0))                                  // said before
+        assertFalse(a.heard(LiveText(listOf(old), "Honur and Onurs"), 10_000))          // whole words only
+        assertTrue(a.heard(LiveText(listOf(old), "Hey onur"), 20_000))
+        assertFalse(a.heard(LiveText(listOf(old, p("Hey Onur, come."))), 30_000))       // the same words, now final
+        assertFalse(a.heard(LiveText(listOf(old, p("Hey Onur, come."), p("I am Onur", typed = true))), 40_000))
+        assertTrue(a.heard(LiveText(listOf(old, p("Hey Onur, come.")), "ask Jan de Wit"), 50_000))
+        assertFalse(a.heard(LiveText(listOf(old, p("Hey Onur, come.")), "ask Jan de Wit and Onur"), 51_000))   // just vibrated
+    }
+
+    @Test fun soundChoice() {
+        val labels = java.io.File("src/main/assets/sounds/yamnet_labels.txt").readLines()
+        val choice = SoundChoice(labels)   // all names exist in the model
+        fun scores(vararg s: Pair<String, Float>) = FloatArray(521).also { a -> s.forEach { (l, v) -> a[labels.indexOf(l)] = v } }
+        assertEquals("Doorbell", choice.pick(scores("Doorbell" to 0.7f, "Speech" to 0.9f)))
+        assertEquals(null, choice.pick(scores("Speech" to 0.99f, "Music" to 0.3f)))
+    }
+
     @Test fun parsesEvents() {
         val ev = LiveEvents.parse("""[{"type":"commit","words":[{"text":"Hi,","start":0.5,"end":0.9},{"text":"你","start":1,"end":1.2},{"text":"好","start":1.2,"end":1.4,"join":true}]},
             {"type":"partial","open":[{"text":"a","start":2,"end":2.1}],"tail":[{"text":"b","start":2.1,"end":2.2}]},{"type":"eou","at":3.1,"p":0.93},{"type":"new-thing"}]""")

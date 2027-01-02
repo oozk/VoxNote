@@ -142,8 +142,8 @@ fun AppRoot(appVm: AppViewModel) {
                     composable("models") { ModelsScreen() }
                     composable("history") { HistoryScreen() }
                     composable("settings") { SettingsScreen() }
-                    composable("transcript/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                        TranscriptScreen(it.arguments!!.getLong("id"))
+                    composable("transcript/{id}?find={find}", arguments = listOf(navArgument("id") { type = NavType.LongType }, navArgument("find") { defaultValue = "" })) {
+                        TranscriptScreen(it.arguments!!.getLong("id"), it.arguments?.getString("find").orEmpty())
                     }
                 }
             }

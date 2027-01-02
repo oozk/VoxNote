@@ -6,9 +6,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +31,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -46,13 +58,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,15 +76,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +102,7 @@ import com.offlinetranscriber.live.LiveSource
 import com.offlinetranscriber.live.LiveText
 import com.offlinetranscriber.live.LiveTranscriptionService
 import com.offlinetranscriber.live.TinyLang
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** The home screen: what people say appears as large text while they speak. */
@@ -99,16 +120,21 @@ fun LiveScreen() {
     val listening = source != null
     var menu by remember { mutableStateOf(false) }
     var stopping by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     var addingWord by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
-    LaunchedEffect(listening) { if (!listening) stopping = false }
+    var typing by remember { mutableStateOf(false) }
+    var showing by remember { mutableStateOf<String?>(null) }
+    val held by app.appVm.held.collectAsStateWithLifecycle()
+    LaunchedEffect(listening) { if (!listening) { stopping = false; app.appVm.held.value = null } }
 
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { LiveTranscriptionService.start(ctx) }
+    var byOpening by remember { mutableStateOf(false) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { LiveTranscriptionService.start(ctx, byOpening) }
     fun listen() {
         // Android only shows the "Listening" notification with its Stop button when this is allowed
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else LiveTranscriptionService.start(ctx)
+        else LiveTranscriptionService.start(ctx, byOpening)
     }
     val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
@@ -120,7 +146,8 @@ fun LiveScreen() {
         if (!ok) c.live.problem.value = "VoxNote needs the microphone to hear speech. Allow it in Android Settings › Apps › VoxNote › Permissions."
         else if (forPhoneAudio) capturePhone() else listen()
     }
-    fun start(phoneAudio: Boolean = false) {
+    fun start(phoneAudio: Boolean = false, opened: Boolean = false) {
+        byOpening = opened
         forPhoneAudio = phoneAudio
         when {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -129,7 +156,7 @@ fun LiveScreen() {
         }
     }
     LaunchedEffect(autoStart) {
-        if (autoStart) { app.appVm.startListening.value = false; if (c.live.source.value == null) start() }
+        if (autoStart) { app.appVm.startListening.value = false; if (c.live.source.value == null) start(opened = true) }
     }
 
     // people look at the screen without touching it
@@ -142,14 +169,12 @@ fun LiveScreen() {
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Filled.MoreVert, "More")
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Filled.Add, null) }, enabled = !listening && !text.isEmpty,
-                        onClick = { menu = false; scope.launch { c.live.clear() } })
                     DropdownMenuItem(text = { Text("Share as message") }, enabled = !text.isEmpty, onClick = {
                         menu = false
                         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.plain()), null))
                     })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Larger text") }, onClick = { scope.launch { c.settings.update { it.copy(liveTextSize = (it.liveTextSize + 4).coerceAtMost(56)) } } })
+                    DropdownMenuItem(text = { Text("Larger text") }, onClick = { scope.launch { c.settings.update { it.copy(liveTextSize = (it.liveTextSize + 4).coerceAtMost(72)) } } })
                     DropdownMenuItem(text = { Text("Smaller text") }, onClick = { scope.launch { c.settings.update { it.copy(liveTextSize = (it.liveTextSize - 4).coerceAtLeast(16)) } } })
                     if (Build.VERSION.SDK_INT >= 29) {
                         HorizontalDivider()
@@ -159,13 +184,33 @@ fun LiveScreen() {
             }
         }
         (text.error ?: problem)?.let { InfoBanner(it, Modifier.padding(horizontal = 16.dp), warning = true) }
-        LiveTextView(text, settings?.liveTextSize ?: 28, listening, Modifier.weight(1f))
-        Status(text, source)
+        val size = settings?.liveTextSize ?: 28
+        LiveTextView(held ?: text, size, listening, Modifier.weight(1f), onShow = { showing = it },
+            onSize = { v -> scope.launch { c.settings.update { it.copy(liveTextSize = v) } } })
+        held?.let { h ->
+            val more = (text.plain().length - h.plain().length).coerceAtLeast(0)
+            InfoBanner(if (more == 0) "On hold. VoxNote is still listening." else "On hold. VoxNote is still listening and has new text. Tap Resume to see it.",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), icon = Icons.Filled.Pause)
+        }
+        val sound by c.live.sound.collectAsStateWithLifecycle()
+        Status(text, source, sound)
         val level by c.live.level.collectAsStateWithLifecycle()
         val shownLevel by animateFloatAsState(level, label = "level")
         if (listening) LinearProgressIndicator(progress = { shownLevel }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Add word", Icons.Filled.Add, true) { addingWord = true }
+        if (typing) TypeRow(onClose = { typing = false }) { s -> typing = false; app.appVm.held.value = null; scope.launch { c.live.addTyped(s); app.snackbar.showSnackbar("Tap your reply to show it large or have it read aloud.") } }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp)) {
+            ActionButton("Type", Icons.Filled.Keyboard, true) { typing = !typing }
+            ActionButton(if (held == null) "Hold" else "Resume", if (held == null) Icons.Filled.Pause else Icons.Filled.PlayArrow, held != null || listening && !text.isEmpty) {
+                app.appVm.held.value = if (held == null) text else null
+            }
+            ActionButton("Clear", Icons.Filled.ClearAll, !text.isEmpty) {
+                if (settings?.saveLiveText == false) confirmClear = true
+                else {
+                    app.appVm.held.value = null
+                    scope.launch { c.live.clear(); app.snackbar.showSnackbar("Screen cleared. The text is in History.") }
+                }
+            }
+            ActionButton("Add word", Icons.Filled.Spellcheck, true) { addingWord = true }
             ActionButton("Copy", Icons.Filled.ContentCopy, !text.isEmpty) {
                 copyToClipboard(ctx, text.plain())
                 scope.launch { app.snackbar.showSnackbar("Text copied") }
@@ -192,20 +237,37 @@ fun LiveScreen() {
                 fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
     }
+    if (confirmClear) ConfirmDialog("Clear the screen?", "Keeping text in History is turned off, so this text will be gone.", "Clear",
+        onConfirm = { app.appVm.held.value = null; scope.launch { c.live.clear() } }, onDismiss = { confirmClear = false }, destructive = true)
+    showing?.let { ShowLargeDialog(it, text.language, onDismiss = { showing = null }) }
     if (addingWord) KeywordEditor(null, onDismiss = { addingWord = false })
     if (sharing) ExportDialog({ listOf(c.live.exportDocument()) }, onDismiss = { sharing = false })
 }
 
 @Composable
 private fun RowScope.ActionButton(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) =
-    FilledTonalButton(onClick, Modifier.weight(1f).heightIn(min = 52.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
-        Icon(icon, null, Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, maxLines = 1)
+    TextButton(onClick, Modifier.weight(1f).heightIn(min = 56.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, Modifier.size(24.dp))
+            Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+        }
     }
 
+/** Typing an answer for the other person, as in a chat. */
 @Composable
-private fun Status(text: LiveText, source: LiveSource?) {
+private fun TypeRow(onClose: () -> Unit, onSend: (String) -> Unit) {
+    var s by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BackHandler(onBack = onClose)
+    OutlinedTextField(s, { s = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), maxLines = 4,
+        placeholder = { Text("Type a reply") },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        trailingIcon = { IconButton(onClick = { onSend(s.trim()) }, enabled = s.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Show") } })
+}
+
+@Composable
+private fun Status(text: LiveText, source: LiveSource?, sound: String?) {
     val s = when {
         source == null -> null
         !text.ready -> "Getting ready…"
@@ -214,13 +276,19 @@ private fun Status(text: LiveText, source: LiveSource?) {
         else -> "Listening"
     }
     val skipped = if (text.skippedMs > 0) "${text.skippedMs / 1000} s was skipped because this phone could not keep up." else null
+    if (sound != null && source != null) AssistChip(onClick = {}, label = { Text(sound) }, leadingIcon = { Icon(Icons.Filled.Hearing, null, Modifier.size(18.dp)) }, modifier = Modifier.padding(horizontal = 16.dp))
     listOfNotNull(s, skipped).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
         Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun LiveTextView(text: LiveText, size: Int, listening: Boolean, modifier: Modifier) {
+private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, modifier: Modifier, onShow: (String) -> Unit, onSize: (Int) -> Unit) {
+    // two fingers change the text size; it is saved when they are lifted
+    var pinched by remember(savedSize) { mutableStateOf<Float?>(null) }
+    val size = (pinched ?: savedSize.toFloat()).roundToInt()
+    val save by rememberUpdatedState(onSize)
+    val startSize by rememberUpdatedState(savedSize)
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // follow the newest words until the reader scrolls up
@@ -234,7 +302,21 @@ private fun LiveTextView(text: LiveText, size: Int, listening: Boolean, modifier
         if (follow && rows > 0) { list.scrollToItem(rows); follow = true }
     }
     val style = MaterialTheme.typography.bodyLarge.copy(fontSize = size.sp, lineHeight = (size * 1.35f).sp)
-    Box(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth().pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var zooming = false
+            do {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.count { it.pressed } > 1) {
+                    zooming = true
+                    pinched = ((pinched ?: startSize.toFloat()) * e.calculateZoom()).coerceIn(16f, 72f)
+                    e.changes.forEach { it.consume() }
+                }
+            } while (e.changes.any { it.pressed })
+            if (zooming) pinched?.let { save(it.roundToInt()) }
+        }
+    }) {
         if (text.isEmpty) {
             Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (listening) "Speak, and the words appear here." else "Turns speech into text while people talk.", style = MaterialTheme.typography.headlineSmall)
@@ -244,7 +326,9 @@ private fun LiveTextView(text: LiveText, size: Int, listening: Boolean, modifier
         } else SelectionContainer {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy((size * 0.6f).dp)) {
                 itemsIndexed(text.paragraphs) { i, p ->
-                    Column {
+                    if (p.typed) Surface(onClick = { onShow(p.text) }, color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+                        Text(p.text, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = style)
+                    } else Column {
                         if (i > 0 && text.paragraphs[i - 1].language != p.language)
                             Text(TinyLang.label(p.language), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         if (joined && i == text.paragraphs.lastIndex) Text(buildAnnotatedString { append(p.text); append(' '); withStyle(soft) { append(text.partial) } }, style = style)

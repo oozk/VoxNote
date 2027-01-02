@@ -47,6 +47,19 @@ class TranscriptionRepositoryTest {
     private suspend fun text(i: Int) = db.segments().get(segIds[i])!!.text
     private suspend fun suggestion(original: String) = db.suggestions().withStatus(tid, SuggestionStatus.PENDING).first { it.original == original }
 
+    @Test fun liveTextsKeepTypedRepliesAreSearchableAndExpire() = runBlocking {
+        fun p(s: String, typed: Boolean = false) = com.offlinetranscriber.live.LiveParagraph(0, 1, "de", s, s, typed)
+        val id = repo.saveLive(null, "Live", List(8) { p("Satz $it.") } + p("One moment", typed = true) + p("Ein schönes Übungsbuch."), emptyList())
+        assertTrue(String(Exporters.exportToBytes(repo.exportDocument(id), ExportFormat.TXT)).contains("Me: One moment"))
+        assertEquals(setOf(id), repo.search("übungsbuch"))   // beyond the preview, and not only ASCII
+        assertEquals(setOf(tid), repo.search("CAT FOOD"))
+        repo.deleteLiveBefore(System.currentTimeMillis() - 1000)
+        assertTrue(repo.get(id) != null)
+        repo.deleteLiveBefore(System.currentTimeMillis() + 1000)
+        assertEquals(null, repo.get(id))
+        assertTrue("added audio stays", repo.get(tid) != null)
+    }
+
     @Test fun acceptRejectAndUndoKeepOriginal() = runBlocking {
         val s = suggestion("thermofisher")
         assertTrue(repo.acceptSuggestion(s.id))

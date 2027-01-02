@@ -25,6 +25,8 @@ data class LiveParagraph(
     val raw: String,
     /** After My Vocabulary corrections, replacements and filler removal. */
     val text: String,
+    /** Typed by the user as a reply, not spoken. */
+    val typed: Boolean = false,
 )
 
 data class LiveText(
@@ -43,6 +45,13 @@ data class LiveText(
     val skippedMs: Long = 0,
     val error: String? = null,
 ) {
+    /** [paragraphs] with the words being spoken right now. */
+    fun withPartial(): List<LiveParagraph> {
+        if (partial.isBlank()) return paragraphs
+        val last = paragraphs.lastOrNull()
+        return if (partialContinues && last != null) paragraphs.dropLast(1) + last.copy(raw = last.raw + " " + partial, text = last.text + " " + partial)
+        else paragraphs + LiveParagraph(last?.endMs ?: 0, last?.endMs ?: 0, language ?: "en", partial, partial)
+    }
     val isEmpty get() = paragraphs.isEmpty() && partial.isBlank()
     fun plain(): String = (paragraphs.map { it.text }.filter { it.isNotBlank() }.joinToString("\n\n") +
         (if (paragraphs.isEmpty() || partial.isBlank()) "" else if (partialContinues) " " else "\n\n") + partial).trim()
@@ -66,7 +75,7 @@ class LiveTranscriber(
     /** Text of this conversation from before (pause and continue). */
     initial: List<LiveParagraph> = emptyList(),
 ) {
-    private val offsetMs = initial.lastOrNull()?.endMs ?: 0L
+    private var offsetMs = initial.lastOrNull()?.endMs ?: 0L
     private val _text = MutableStateFlow(LiveText(initial, language = language))
     val text: StateFlow<LiveText> = _text.asStateFlow()
 
@@ -77,17 +86,20 @@ class LiveTranscriber(
     private var skipped = 0L
     private var ending = false
     private var request: Pair<String, List<String>>? = null
+    private val typing = ArrayDeque<String>()
+    /** [clear] was called and the worker has not started over yet; what it still publishes is old. */
+    private var clearing = false
 
     // ---- worker thread only ----
-    private class Para(val startMs: Long, var endMs: Long, val language: String, val raw: StringBuilder, var text: String) {
-        fun copy() = Para(startMs, endMs, language, StringBuilder(raw), text)
-        fun view() = LiveParagraph(startMs, endMs, language, raw.toString(), text)
+    private class Para(val startMs: Long, var endMs: Long, val language: String, val raw: StringBuilder, var text: String, val typed: Boolean = false) {
+        fun copy() = Para(startMs, endMs, language, StringBuilder(raw), text, typed)
+        fun view() = LiveParagraph(startMs, endMs, language, raw.toString(), text, typed)
     }
     private var lang = language
     private var candidates = candidates
     private val auto get() = candidates.size > 1
-    private val paras = initial.mapTo(ArrayList()) { Para(it.startMs, it.endMs, it.language, StringBuilder(it.raw), it.text) }
-    private val initialCount = initial.size
+    private val paras = initial.mapTo(ArrayList()) { Para(it.startMs, it.endMs, it.language, StringBuilder(it.raw), it.text, it.typed) }
+    private var initialCount = initial.size
     private var session: LiveBackend.Session? = null
     private var sessionStart = 0L          // sample position where the session began
     private var pos = 0L                   // samples given to the session so far
@@ -116,6 +128,23 @@ class LiveTranscriber(
     /** Uses another language (or automatic detection among several) from the current sentence on. */
     fun setLanguage(language: String, candidates: List<String>) = synchronized(lock) { request = language to candidates; lock.notifyAll() }
 
+    /**
+     * Empties the conversation at once and goes on listening: what was said before, also in the middle of
+     * a sentence, does not come back.
+     */
+    fun clear() = synchronized(lock) {
+        queue.clear()
+        typing.clear()
+        queued = 0
+        skipped = 0
+        clearing = true
+        _text.value = _text.value.let { LiveText(language = it.language, ready = it.ready, error = it.error) }
+        lock.notifyAll()
+    }
+
+    /** Adds a typed reply to the conversation. */
+    fun addTyped(text: String) = synchronized(lock) { if (!ending) { typing.addLast(text); lock.notifyAll() } }
+
     /** Audio received but not recognised yet. */
     val waitingMs: Long get() = synchronized(lock) { queued * 1000L / SR }
 
@@ -133,13 +162,20 @@ class LiveTranscriber(
                 var chunk: FloatArray? = null
                 var change: Pair<String, List<String>>? = null
                 var behind = 0
+                var restart = false
+                var typed: List<String> = emptyList()
                 synchronized(lock) {
-                    while (queue.isEmpty() && request == null && !ending) lock.wait()
+                    while (queue.isEmpty() && request == null && typing.isEmpty() && !clearing && !ending) lock.wait()
+                    restart = clearing
+                    if (restart) startOver()
+                    typed = typing.toList()
+                    typing.clear()
                     change = request.also { request = null }
                     chunk = take()
                     behind = queued
-                    if (chunk == null && change == null && ending) return@synchronized
                 }
+                if (restart) { session?.close(); session = null; session = backend.open(lang); publish { it.copy(ready = true, language = lang) } }
+                typed.forEach(::insertTyped)
                 change?.let { (l, c) ->
                     candidates = c
                     sure = !auto
@@ -147,7 +183,7 @@ class LiveTranscriber(
                     if (l != lang) redo(l)
                 }
                 val x = chunk
-                if (x == null) { if (change == null) break else continue }
+                if (x == null) { if (change == null && typed.isEmpty() && !restart) break else continue }
                 publish { it.copy(behindMs = behind * 1000L / SR, skippedMs = skipped * 1000L / SR) }
                 append(x)
                 handle(session!!.push(x).also { pos += x.size }, live = true)
@@ -157,12 +193,33 @@ class LiveTranscriber(
             handle(session!!.finish(), live = false)
             publish { it.copy(partial = "", behindMs = 0) }
         } catch (t: Throwable) {
-            synchronized(lock) { ending = true; queue.clear(); queued = 0 }
+            synchronized(lock) { ending = true; clearing = false; queue.clear(); queued = 0 }
             publish { it.copy(partial = "", error = t.message ?: t.javaClass.simpleName) }
         } finally {
             session?.close()
             session = null
         }
+    }
+
+    /** Forgets everything heard so far; the next audio is the start of a new conversation. Needs [lock]. */
+    private fun startOver() {
+        clearing = false
+        paras.clear()
+        initialCount = 0
+        blockLen = 0
+        blockStart = pos
+        sessionStart = pos
+        offsetMs = -pos * 1000 / SR
+        checkAt = FIRST_CHECK
+        finishedSentence = false
+        saveMark()
+    }
+
+    private fun insertTyped(s: String) {
+        val now = maxOf(offsetMs + pos * 1000 / SR, paras.lastOrNull()?.endMs ?: 0L)
+        paras.add(Para(now, now, lang, StringBuilder(s), s, typed = true))
+        publishParagraphs()
+        publish { it.copy(partialContinues = false) }
     }
 
     /** Up to half a second of waiting audio as one array. */
@@ -204,7 +261,7 @@ class LiveTranscriber(
 
     private fun startsParagraph(startMs: Long): Boolean {
         val last = paras.lastOrNull()?.takeIf { paras.size > initialCount } ?: return true
-        return last.language != lang || (endsSentence(last.raw) && (startMs - last.endMs >= PARAGRAPH_GAP_MS || last.raw.length >= PARAGRAPH_CHARS))
+        return last.typed || last.language != lang || (endsSentence(last.raw) && (startMs - last.endMs >= PARAGRAPH_GAP_MS || last.raw.length >= PARAGRAPH_CHARS))
     }
 
     private fun commit(words: List<LiveWord>) {
@@ -279,8 +336,10 @@ class LiveTranscriber(
     private fun redo(language: String) {
         session?.close()
         session = null
+        val typed = paras.drop(savedCount).filter { it.typed }
         while (paras.size > savedCount) paras.removeAt(paras.lastIndex)
         if (saved.isNotEmpty()) paras[paras.lastIndex] = saved[0].copy()
+        paras.addAll(typed)
         lang = language
         finishedSentence = false
         session = backend.open(language)
@@ -308,7 +367,7 @@ class LiveTranscriber(
         publish { it.copy(paragraphs = list) }
     }
 
-    private inline fun publish(f: (LiveText) -> LiveText) { _text.value = f(_text.value) }
+    private fun publish(f: (LiveText) -> LiveText) = synchronized(lock) { if (!clearing) _text.value = f(_text.value) }
 
     companion object {
         const val SR = 16_000
