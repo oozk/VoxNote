@@ -394,7 +394,7 @@ private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Uni
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-                val suggestions = saved.map { it.name }.filter { it != text.names[speaker] }
+                val suggestions = saved.map { it.name } - text.names.values.toSet()
                 if (suggestions.isNotEmpty()) {
                     Text("Someone you named before", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
                     suggestions.forEach { n -> TextButton(onClick = { save(n) }) { Text(n) } }

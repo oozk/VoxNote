@@ -82,7 +82,7 @@ checked on other recordings. Share of the time at which the right person was sho
 
 On average about one voice too many appears in a meeting; *Same person as* joins them. Through the whole app with TinyASR (the first
 4 minutes of six of the other recordings): 81 and 92 % of words in meetings, 95 to 99 % in talk shows, with the voice model busy 1 to 3 % of
-the time on one core of a computer. Almost all of this is English. The model was also compared on MLS audiobooks: different people stayed under 0.49 in Dutch, French and German (8 or 9 speakers each). Turkish was not measured. Words spoken through each other are not counted and will often go to one person.
+the time on one core of a computer (about 6 % on top of the recogniser). Almost all of this is English. The model was also compared on MLS audiobooks: different people stayed under 0.49 in Dutch, French and German (8 or 9 speakers each). Turkish was not measured. Words spoken through each other are not counted and will often go to one person.
 
 Saved voices: nine pairs of the same person in two meetings had a likeness of 0.64 or more after 4 prints; different people in one
 room reached 0.47 in 99 % of pairs and 0.58 at most. This was the same room and microphone, so expect less elsewhere; naming somebody again adds a print.
