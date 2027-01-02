@@ -55,6 +55,8 @@ val wording = listOf(
     "the microphone was used by another app or switched off" to "the microphone was disconnected or switched off",
     "WAV, MP3, M4A/AAC, FLAC, OGG, OPUS and video sound tracks are decoded on this device. You can also use \\\"Share\\\" from another app." to
         "WAV, AIFF, MP3, M4A/AAC, FLAC and the sound of MP4 and MOV videos.",
+    // Enter sends the reply, Shift+Enter starts a line
+    ".focusRequester(focus), maxLines = 4," to ".focusRequester(focus).sendOnEnter { if (s.isNotBlank()) onSend(s.trim()) }, maxLines = 4,",
 )
 
 val sharedCode = tasks.register("sharedCode") {

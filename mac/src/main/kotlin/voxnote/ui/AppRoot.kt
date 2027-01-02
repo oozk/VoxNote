@@ -37,6 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -132,4 +138,11 @@ fun AppTopBar(title: String, showBack: Boolean = false, actions: @Composable Row
         navigationIcon = { if (showBack) IconButton(onClick = { app.nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         actions = actions,
     )
+}
+
+/** Enter sends, as in Messages; with Shift it makes a new line. */
+fun Modifier.sendOnEnter(send: () -> Unit) = onPreviewKeyEvent { e ->
+    val enter = (e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isShiftPressed
+    if (enter && e.type == KeyEventType.KeyDown) send()
+    enter
 }

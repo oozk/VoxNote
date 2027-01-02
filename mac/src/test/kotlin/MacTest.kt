@@ -1,11 +1,14 @@
 package com.offlinetranscriber
 
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.offlinetranscriber.audio.AudioDecoder
 import com.offlinetranscriber.audio.MicCapture
 import com.offlinetranscriber.audio.Wav
 import com.offlinetranscriber.audio.WavPcmSource
+import com.offlinetranscriber.data.JobStatus
+import com.offlinetranscriber.transcription.TranscriptionService
 import com.offlinetranscriber.live.LiveTranscriptionService
 import com.offlinetranscriber.ui.Speech
 import com.offlinetranscriber.util.MacNative
@@ -103,6 +106,17 @@ class MacTest {
             assertEquals(0, open)
             if (!delete) assertTrue(c.live.problem.value!!.contains("nobody spoke for 10 minutes"))
         }
+    }
+
+    @Test fun `an audio file becomes text`() = runBlocking {
+        val c = app.container
+        c.startup()
+        val id = c.transcriptions.importAudio(Uri(jfk))
+        c.transcriptions.queue(id, null, "en", emptyList())
+        TranscriptionService.start(app)
+        val done = withTimeout(60_000) { c.transcriptions.history.first { l -> l.any { it.id == id && it.status in listOf(JobStatus.COMPLETED, JobStatus.FAILED) } } }.single()
+        assertEquals(done.error, JobStatus.COMPLETED, done.status)
+        assertTrue(c.transcriptions.segmentsOf(id).joinToString(" ") { it.text }.contains("your country", true))
     }
 
     @Test fun `delete all data leaves nothing behind`() = runBlocking {

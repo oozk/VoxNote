@@ -37,6 +37,7 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 ## Documentation
 
 * [docs/BUILDING.md](docs/BUILDING.md): build the APK
+* [docs/MAC.md](docs/MAC.md): the version for macOS 12 (Monterey) and newer
 * [docs/MODELS.md](docs/MODELS.md): get and import models from Hugging Face
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works and what vocabulary assistance really does
 * [docs/VOICE_INPUT.md](docs/VOICE_INPUT.md): dictating into other apps
