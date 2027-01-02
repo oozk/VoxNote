@@ -15,12 +15,21 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 
 ## Install
 
-Released files are on the [Releases page](https://github.com/oozk/VoxNote/releases). If a file is not there, it has not been released yet;
-you can [build it yourself](docs/BUILDING.md).
+### Android
 
-* **Android 8 or later**, on a phone or tablet with a 64-bit ARM processor: open the `.apk` on the phone and allow your browser to install
-  apps when Android asks. Installing a newer version over the old one keeps your words and texts.
-* **Mac with macOS 12 (Monterey) or later**: see [docs/MAC.md](docs/MAC.md) for which file to take and how to open it the first time.
+1. On the phone, [download VoxNote 2.4.1](https://github.com/oozk/VoxNote/releases/download/v2.4.1/VoxNote-2.4.1.apk) (214 MB, so use Wi-Fi). No account is needed.
+2. Open the file. If Android blocks it, tap **Settings**, allow your browser to install apps, and go back.
+3. Tap **Install**. If Google Play Protect warns about an unknown app, choose **More details**, then **Install anyway**. It warns because
+   VoxNote is not in the Play Store.
+4. Open VoxNote and allow the microphone.
+
+Needs Android 8 or later and a 64-bit ARM processor. Installing a newer version over the old one keeps your words and texts.
+All versions are on the [Releases page](https://github.com/oozk/VoxNote/releases).
+
+### Mac
+
+For macOS 12 (Monterey) and later. The Mac files of 2.4.1 are not released yet; they will be added to the
+[Releases page](https://github.com/oozk/VoxNote/releases). [docs/MAC.md](docs/MAC.md) explains how to install and build it.
 
 **Tested so far:** automated tests, an Android emulator and GitHub's Macs. Version 2.4.1 has not been tried on a real phone or on Monterey itself yet.
 Measured accuracy and its limits are in [docs/TESTING.md](docs/TESTING.md).
