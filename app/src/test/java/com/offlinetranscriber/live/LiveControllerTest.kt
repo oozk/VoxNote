@@ -237,6 +237,7 @@ class LiveControllerTest {
         runBlocking { assertTrue(live.begin(LiveSource.MICROPHONE)) }
         say()
         live.silenced(LiveController.MIC_TAKEN)
+        Thread.sleep(100)   // a check for silence that began before the call must not see the new time
         now += 20 * 60_000
         Thread.sleep(300)
         assertEquals(LiveSource.MICROPHONE, live.source.value)
