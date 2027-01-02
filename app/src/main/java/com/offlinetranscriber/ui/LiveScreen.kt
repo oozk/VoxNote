@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.IosShare
@@ -86,6 +87,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
@@ -163,6 +165,30 @@ fun LiveScreen() {
     val view = LocalView.current
     DisposableEffect(listening) { view.keepScreenOn = listening; onDispose { view.keepScreenOn = false } }
 
+    // held sideways there is little height: everything goes in one row
+    val low = LocalConfiguration.current.screenHeightDp < 480
+    @Composable fun MainButton(m: Modifier) {
+        Button(
+            onClick = {
+                if (!listening) start()
+                else {
+                    stopping = true
+                    if (source == LiveSource.MICROPHONE) LiveTranscriptionService.stop(ctx)
+                    else if (Build.VERSION.SDK_INT >= 29) DeviceAudioCaptureService.stop(ctx)
+                }
+            },
+            enabled = !stopping,
+            modifier = m,
+            colors = if (listening) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+                else ButtonDefaults.buttonColors(),
+        ) {
+            Icon(if (listening) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(when { stopping -> "Finishing…"; listening -> "Stop"; low -> "Listen"; text.isEmpty -> "Start listening"; else -> "Continue listening" },
+                fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         AppTopBar("VoxNote") {
             LanguageButton(text)
@@ -197,8 +223,10 @@ fun LiveScreen() {
         val level by c.live.level.collectAsStateWithLifecycle()
         val shownLevel by animateFloatAsState(level, label = "level")
         if (listening) LinearProgressIndicator(progress = { shownLevel }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        // the keyboard needs the room of the buttons
         if (typing) TypeRow(onClose = { typing = false }) { s -> typing = false; app.appVm.held.value = null; scope.launch { c.live.addTyped(s); app.snackbar.showSnackbar("Tap your reply to show it large or have it read aloud.") } }
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp)) {
+        if (typing) return@Column
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = if (low) 8.dp else 0.dp)) {
             ActionButton("Type", Icons.Filled.Keyboard, true) { typing = !typing }
             ActionButton(if (held == null) "Hold" else "Resume", if (held == null) Icons.Filled.Pause else Icons.Filled.PlayArrow, held != null || listening && !text.isEmpty) {
                 app.appVm.held.value = if (held == null) text else null
@@ -216,26 +244,9 @@ fun LiveScreen() {
                 scope.launch { app.snackbar.showSnackbar("Text copied") }
             }
             ActionButton("Share", Icons.Filled.IosShare, text.paragraphs.isNotEmpty()) { sharing = true }
+            if (low) MainButton(Modifier.padding(horizontal = 8.dp).height(56.dp))
         }
-        Button(
-            onClick = {
-                if (!listening) start()
-                else {
-                    stopping = true
-                    if (source == LiveSource.MICROPHONE) LiveTranscriptionService.stop(ctx)
-                    else if (Build.VERSION.SDK_INT >= 29) DeviceAudioCaptureService.stop(ctx)
-                }
-            },
-            enabled = !stopping,
-            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 64.dp),
-            colors = if (listening) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
-                else ButtonDefaults.buttonColors(),
-        ) {
-            Icon(if (listening) Icons.Filled.Stop else Icons.Filled.Mic, null, Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(when { stopping -> "Finishing…"; listening -> "Stop"; text.isEmpty -> "Start listening"; else -> "Continue listening" },
-                fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        }
+        if (!low) MainButton(Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 64.dp))
     }
     if (confirmClear) ConfirmDialog("Clear the screen?", "Keeping text in History is turned off, so this text will be gone.", "Clear",
         onConfirm = { app.appVm.held.value = null; scope.launch { c.live.clear() } }, onDismiss = { confirmClear = false }, destructive = true)
@@ -263,6 +274,7 @@ private fun TypeRow(onClose: () -> Unit, onSend: (String) -> Unit) {
     OutlinedTextField(s, { s = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus), maxLines = 4,
         placeholder = { Text("Type a reply") },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        leadingIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Cancel") } },
         trailingIcon = { IconButton(onClick = { onSend(s.trim()) }, enabled = s.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, "Show") } })
 }
 

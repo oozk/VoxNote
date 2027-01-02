@@ -70,7 +70,7 @@ it as an indication.
 
 ## Measured sound labels
 The limits in `SoundChoice` were set on 300 clips of [ESC-50](https://github.com/karolpiczak/ESC-50) (6 of each kind): dogs, cats, sirens,
-snoring and toilet flushes 6 of 6, knocking, alarm clocks, rain and birds about 5 of 6, baby crying 5 of 6 as crying or laughter;
+snoring and toilet flushes 6 of 6, knocking, alarm clocks and birds 5 of 6, rain 4 of 6, baby crying 5 of 6 as crying or laughter;
 laughing only 2 of 6 and sneezing 2 of 6. On 360 FLEURS speech clips (63 minutes) one false label appeared.
 These are the same clips the limits were chosen on, so expect a little less in practice.
 

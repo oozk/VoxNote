@@ -142,8 +142,18 @@ class LiveTranscriber(
         lock.notifyAll()
     }
 
-    /** Adds a typed reply to the conversation. */
-    fun addTyped(text: String) = synchronized(lock) { if (!ending) { typing.addLast(text); lock.notifyAll() } }
+    /** Adds a typed reply to the conversation. It shows at once, also when recognition is behind. */
+    fun addTyped(text: String) = synchronized(lock) {
+        if (ending) return@synchronized
+        typing.addLast(text)
+        _text.value = _text.value.let { it.copy(paragraphs = it.paragraphs + typedView(text, it.paragraphs), partialContinues = false) }
+        lock.notifyAll()
+    }
+
+    private fun typedView(s: String, after: List<LiveParagraph>): LiveParagraph {
+        val at = after.lastOrNull()?.endMs ?: 0L
+        return LiveParagraph(at, at, _text.value.language ?: "en", s, s, typed = true)
+    }
 
     /** Audio received but not recognised yet. */
     val waitingMs: Long get() = synchronized(lock) { queued * 1000L / SR }
@@ -242,7 +252,7 @@ class LiveTranscriber(
             is LiveEvent.Partial -> {
                 val s = polishPartial(LiveEvents.join(e.words))
                 val goesOn = e.words.isNotEmpty() && !startsParagraph(at(e.words.first().start))
-                publish { it.copy(partial = s, partialContinues = goesOn) }
+                publish { it.copy(partial = s, partialContinues = goesOn && typing.isEmpty()) }
             }
             is LiveEvent.Commit -> if (e.words.isNotEmpty()) {
                 commit(e.words)
@@ -364,7 +374,8 @@ class LiveTranscriber(
         val list = paras.mapIndexed { i, p ->
             old.getOrNull(i)?.takeIf { it.startMs == p.startMs && it.endMs == p.endMs && it.language == p.language && it.raw.length == p.raw.length && it.text == p.text } ?: p.view()
         }
-        publish { it.copy(paragraphs = list) }
+        // replies that the worker has not placed yet stay at the end
+        publish { it.copy(paragraphs = typing.fold(list) { l, s -> l + typedView(s, l) }) }
     }
 
     private fun publish(f: (LiveText) -> LiveText) = synchronized(lock) { if (!clearing) _text.value = f(_text.value) }

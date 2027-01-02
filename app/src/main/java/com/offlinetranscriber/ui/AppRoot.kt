@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +46,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -118,7 +120,9 @@ fun AppRoot(appVm: AppViewModel) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
-                    if (currentRoute in BottomBar || currentRoute == null) NavigationBar {
+                    // held sideways the live text needs the room; the menu still leads everywhere
+                    val low = LocalConfiguration.current.screenHeightDp < 480 && (currentRoute == "live" || currentRoute == null)
+                    if (!low && (currentRoute in BottomBar || currentRoute == null)) NavigationBar {
                         MainDestinations.filter { it.route in BottomBar }.forEach { d ->
                             NavigationBarItem(
                                 selected = currentRoute == d.route,
@@ -130,7 +134,7 @@ fun AppRoot(appVm: AppViewModel) {
                     }
                 },
             ) { padding ->
-                NavHost(nav, startDestination = "live", modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+                NavHost(nav, startDestination = "live", modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
                     composable("live") { LiveScreen() }
                     composable("transcribe?job={job}", arguments = listOf(navArgument("job") { type = NavType.LongType; defaultValue = -1L })) {
                         TranscribeScreen(it.arguments?.getLong("job")?.takeIf { id -> id > 0 })

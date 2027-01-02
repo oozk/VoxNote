@@ -217,6 +217,18 @@ class LiveTranscriberTest {
         assertEquals(listOf(false, true, false), r.paragraphs.map { it.typed })
     }
 
+    @Test fun typedReplyShowsAtOnceOnABusyPhone() {
+        val b = FakeBackend({ "en" }).apply { blocked = true }
+        val t = LiveTranscriber(b, "en", listOf("en")).start().say(1, 2, 9)
+        waitFor("busy") { t.waitingMs < 3000 }
+        t.addTyped("Wait")
+        assertEquals("Wait", t.text.value.plain())
+        synchronized(b.gate) { b.blocked = false; (b.gate as Object).notifyAll() }
+        val r = t.end()
+        assertEquals(1, r.paragraphs.count { it.typed })
+        assertTrue(r.plain(), r.plain().contains("en1") && r.plain().contains("en2"))
+    }
+
     @Test fun nameAlert() {
         val a = NameAlert(listOf("Onur", "Jan de Wit"))
         fun p(s: String, typed: Boolean = false) = LiveParagraph(0, 1, "en", s, s, typed)
