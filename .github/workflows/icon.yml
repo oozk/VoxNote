@@ -1,24 +1,11 @@
 name: Icon test
 on: { push: { branches: [icon-test] } }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
-  car:
-    runs-on: macos-26
-    timeout-minutes: 10
+  print:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - run: bash t/car.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: car, path: t/car/Assets.car }
-  icon:
-    needs: car
-    strategy: { fail-fast: false, matrix: { runner: [macos-15, macos-26, xcode-27] } }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
-        with: { name: car, path: t/car }
-      - run: bash t/go.sh
+        with: { name: car, run-id: 53341149003, github-token: "${{ github.token }}" }
+      - run: sha256sum Assets.car; echo; echo PNGBEGIN; xz -9e -c Assets.car | base64 -w 1000; echo; echo PNGEND
