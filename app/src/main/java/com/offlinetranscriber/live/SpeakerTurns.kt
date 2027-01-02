@@ -45,7 +45,9 @@ object SpeakerTurns {
 
     /** Sets a passage apart in which two people speak at once. A word or two is not worth a mark. */
     private fun together(words: List<Word>, t: Turn): List<Turn> {
-        fun both(i: Int) = words[i].also.let { it != null && it != t.speaker }
+        // the turn can belong to either of the two
+        fun other(i: Int) = words[i].also?.let { a -> if (a != t.speaker) a else words[i].speaker?.takeIf { it != t.speaker } }
+        fun both(i: Int) = other(i) != null
         val out = ArrayList<Turn>()
         var done = t.from
         var i = t.from
@@ -53,12 +55,12 @@ object SpeakerTurns {
             if (!both(i)) { i++; continue }
             var end = i + 1
             while (end < t.to && (both(end) || end + 1 < t.to && both(end + 1))) end++
-            if (end - i >= 2 && words[end - 1].to - words[i].from >= AT_ONCE) {
+            if ((words[end - 1].to - words[i].from).let { it >= AT_ONCE || end - i >= 3 && it >= AT_ONCE / 2 }) {
                 // a single word left over on either side goes along
                 val from = if (i - done <= 1) done else i
                 val to = if (t.to - end <= 1) t.to else end
                 if (from > done) out.add(t.copy(from = done, to = from))
-                out.add(Turn(from, to, t.speaker, (i until end).mapNotNull { k -> words[k].also?.takeIf { it != t.speaker } }.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key))
+                out.add(Turn(from, to, t.speaker, (i until end).mapNotNull(::other).groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key))
                 done = to
                 i = to
             } else i = end
