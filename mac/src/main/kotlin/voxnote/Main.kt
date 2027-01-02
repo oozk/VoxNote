@@ -62,16 +62,16 @@ fun main(args: Array<String>) {
         val window = rememberWindowState(width = 980.dp, height = 760.dp)
         var onTop by remember { mutableStateOf(false) }
         /** Closes only after the last words are written and saved. */
-        fun quit() { if (!closing) { closing = true; scope.launch { runCatching { container.live.end() }; exitApplication() } } }
+        fun quit(exit: () -> Unit) { if (!closing) { closing = true; scope.launch { runCatching { container.live.end() }; exit() } } }
 
         LaunchedEffect(Unit) {
-            runCatching { Desktop.getDesktop().setQuitHandler { _, answer -> answer.cancelQuit(); quit() } }
+            runCatching { Desktop.getDesktop().setQuitHandler { _, answer -> quit(answer::performQuit) }   // macOS waits, also when it shuts down }
             container.startup()
             if (container.transcriptions.resumePaused() > 0) com.offlinetranscriber.transcription.TranscriptionService.start(context)
             vm.applyRetention()
             vm.opened()
         }
-        Window(onCloseRequest = ::quit, state = window, title = if (closing) "VoxNote, saving the last words…" else "VoxNote", alwaysOnTop = onTop,
+        Window(onCloseRequest = { quit(::exitApplication) }, state = window, title = if (closing) "VoxNote, saving the last words…" else "VoxNote", alwaysOnTop = onTop,
             onKeyEvent = { e -> e.key == Key.Escape && e.type == KeyEventType.KeyDown && BackKey.press() }) {
             LaunchedEffect(Unit) { this@Window.window.minimumSize = Dimension(560, 420) }
             val source by container.live.source.collectAsState()

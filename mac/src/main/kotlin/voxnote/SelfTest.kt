@@ -1,6 +1,7 @@
 package com.offlinetranscriber
 
 import com.offlinetranscriber.audio.AudioDecoder
+import com.offlinetranscriber.audio.MicCapture
 import com.offlinetranscriber.audio.Microphones
 import com.offlinetranscriber.audio.Wav
 import com.offlinetranscriber.audio.WavPcmSource
@@ -26,6 +27,13 @@ fun selfTest(file: File) = runBlocking {
     println("System: ${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}")
     println("Languages: ${c.tinyPacks.languages()}")
     println("Microphones: ${Microphones.list(c.context).map { it.second }}, allowed: ${MacNative.micAllowed()}")
+    if (MacNative.micAllowed()) {
+        var n = 0
+        val m = MicCapture(c.context, "", { n += it.size })
+        val open = m.start()
+        delay(2000)
+        println("Microphone opened: $open, closed: ${m.stop()}, samples in 2 s: $n")
+    }
     val wav = AudioDecoder.toWhisperWav(file, File(home, "speech.wav"), { false }, {}).wav
     val samples = WavPcmSource(wav).use { it.read(0, it.sampleCount.toInt()) }
     check(c.live.begin(LiveSource.MICROPHONE)) { "Could not start" }
