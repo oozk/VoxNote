@@ -18,6 +18,8 @@ data class CorrectionSuggestion(
     val termId: Long,
     val confidence: Double,
     val kind: MatchKind,
+    /** A misspelling that is no word in the spoken language and looks like this one term only, see [CorrectionEngine]. */
+    val clear: Boolean = false,
 )
 
 data class CorrectionOptions(
@@ -79,7 +81,7 @@ class CorrectionEngine(terms: List<VocabTerm>, private val options: CorrectionOp
     private data class Token(val start: Int, val end: Int)
 
     /** Analyse one segment; returns non-overlapping suggestions and the ids of terms found correctly spelled. */
-    fun analyze(segmentIndex: Int, text: String): Pair<List<CorrectionSuggestion>, Set<Long>> {
+    fun analyze(segmentIndex: Int, text: String, language: String? = null): Pair<List<CorrectionSuggestion>, Set<Long>> {
         if (isEmpty || text.isBlank()) return emptyList<CorrectionSuggestion>() to emptySet()
         val tokens = tokenize(text)
         val found = ArrayList<CorrectionSuggestion>()
@@ -108,24 +110,28 @@ class CorrectionEngine(terms: List<VocabTerm>, private val options: CorrectionOp
                     val e = exact.firstOrNull { it.isAlternative && it.variant.equals(surface, ignoreCase = true) }
                         ?: exact.firstOrNull { !it.isAlternative } ?: exact.first()
                     recognized.add(e.termId)
-                    if (surface == e.canonical) continue
+                    // a term in small letters keeps its capital at the start of a sentence
+                    if (surface == e.canonical || !e.isAlternative && surface.drop(1) == e.canonical.drop(1) && e.canonical[0].isLowerCase() && (startsSentence(text, start) || language == "de")) { exactSpans.add(start until end); continue }
                     val conf = when {
                         e.isAlternative -> 0.98
-                        n == 1 && CommonWords.isCommon(surface) -> 0.45   // "apple" vs "Apple": ambiguous
-                        else -> 0.9
+                        // "apple" vs "Apple", or "maar ten" vs "Maarten": ambiguous
+                        // "smart sheet" for Smartsheet: longer words that are not one word together
+                        n > 1 && wordCount(e.canonical) == 1 && !CommonWords.isCommon(compact, language) && WORD.findAll(surface).all { it.value.length >= 4 } -> 0.97
+                        ordinary(surface, language) && (n == 1 || n != wordCount(e.canonical)) -> 0.45
+                        else -> 0.97   // the same letters: the list knows how to write them
                     }
                     val kind = if (e.isAlternative) MatchKind.ALTERNATIVE_SPELLING else MatchKind.CASE_OR_SPACING
                     found.add(CorrectionSuggestion(segmentIndex, start, end, surface, e.canonical, e.termId, conf, kind))
                     continue
                 }
-                fuzzy(segmentIndex, surface, compact, n, start, end)?.let { found.add(it) }
+                fuzzy(segmentIndex, surface, compact, n, start, end, language)?.let { found.add(it) }
             }
         }
         val accepted = resolveOverlaps(found.filter { it.confidence >= options.minConfidence }, exactSpans)
         return accepted to recognized
     }
 
-    private fun fuzzy(seg: Int, surface: String, compact: String, n: Int, start: Int, end: Int): CorrectionSuggestion? {
+    private fun fuzzy(seg: Int, surface: String, compact: String, n: Int, start: Int, end: Int, language: String?): CorrectionSuggestion? {
         if (compact.length < options.minFuzzyLength) return null
         if (compact.all { it.isDigit() }) return null
         val ph = Phonetic.key(surface)
@@ -135,6 +141,10 @@ class CorrectionEngine(terms: List<VocabTerm>, private val options: CorrectionOp
             byBucket[compact.first() + ":" + len]?.let { candidates.addAll(it) }
         }
         var best: CorrectionSuggestion? = null
+        var second = 0.0
+        var closeness = 0.0
+        var inflected = false
+        val ordinary = ordinary(surface, language)
         for (e in candidates) {
             if (e.compact.length < options.minFuzzyLength) continue
             if (kotlin.math.abs(e.words - n) > 1) continue
@@ -146,19 +156,36 @@ class CorrectionEngine(terms: List<VocabTerm>, private val options: CorrectionOp
             var conf = when {
                 r >= 0.85 -> 0.62 + (r - 0.85) * 2.0
                 samePhonetic && r >= 0.6 -> 0.6 + (r - 0.6) * 0.5
+                // long words are rarely alike by chance, and it is the vowels that are misheard ("turzephatide")
+                longAlike(compact, e.compact, r) -> 0.66
                 else -> continue
             }
             if (samePhonetic) conf += 0.08
             if (compact.first() != e.compact.first()) conf -= 0.1
-            if (n == 1 && CommonWords.isCommon(surface)) conf -= 0.3
+            if (ordinary && (n == 1 || n > e.words)) conf -= 0.3
             conf = conf.coerceIn(0.0, 0.94)   // fuzzy matches are never "certain"
             val kind = if (samePhonetic && r < 0.85) MatchKind.SOUNDS_ALIKE else MatchKind.SIMILAR_SPELLING
             if (best == null || conf > best.confidence) {
+                if (best != null && best.termId != e.termId) second = best.confidence
+                closeness = if (samePhonetic) r + 0.1 else if (longAlike(compact, e.compact, r)) maxOf(r, CLEAR) else r
+                inflected = compact.length > e.compact.length && compact.startsWith(e.compact)   // the term with an ending
                 best = CorrectionSuggestion(seg, start, end, surface, e.canonical, e.termId, conf, kind)
-            }
+            } else if (e.termId != best.termId) second = maxOf(second, conf)
         }
-        return best
+        // the word list cannot help the recogniser with every term, so a clear misspelling is put right afterwards
+        val clear = best != null && !ordinary && !inflected && !CommonWords.isKnownName(surface) && CommonWords.knows(language) && compact.length >= CLEAR_LENGTH && closeness >= CLEAR && best.confidence - second >= 0.05
+        return if (clear) best?.copy(clear = true) else best
     }
+
+    private fun longAlike(a: String, b: String, ratio: Double): Boolean {
+        if (minOf(a.length, b.length) < 10 || ratio < 0.65) return false
+        fun frame(s: String) = s.filter { it !in "aeiouyı" }
+        return Similarity.ratio(frame(a), frame(b)) >= 0.85
+    }
+
+    private fun startsSentence(text: String, at: Int) = text.substring(0, at).trimEnd().let { it.isEmpty() || !it.last().isLetterOrDigit() && it.last() !in ",;)'’" }
+
+    private fun ordinary(surface: String, language: String?) = WORD.findAll(surface).all { CommonWords.isCommon(it.value, language) }
 
     private fun resolveOverlaps(list: List<CorrectionSuggestion>, protected: List<IntRange>): List<CorrectionSuggestion> {
         val chosen = ArrayList<CorrectionSuggestion>()
@@ -193,7 +220,13 @@ class CorrectionEngine(terms: List<VocabTerm>, private val options: CorrectionOp
 
     companion object {
         private val WORD = Regex("""[\p{L}\p{N}]+(?:['’.&+\-][\p{L}\p{N}]+)*""")
+        private const val CLEAR_LENGTH = 6
+        private const val CLEAR = 0.8
+
         fun wordCount(s: String) = WORD.findAll(s).count().coerceAtLeast(1)
+
+        /** The corrections that need no approval: from [threshold] on, and clear misspellings. */
+        fun certain(list: List<CorrectionSuggestion>, threshold: Double) = list.filter { it.confidence >= threshold || it.clear }
 
         /** Applies accepted suggestions to [text] (right-to-left so offsets stay valid). */
         fun apply(text: String, suggestions: List<CorrectionSuggestion>): String {

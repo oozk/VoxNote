@@ -149,4 +149,129 @@ class LiveControllerTest {
     }
 
     private fun say0() { for (i in jfk.indices step 1600) live.feed(jfk.copyOfRange(i, minOf(i + 1600, jfk.size))); Thread.sleep(300) }
+
+    private val app get() = ApplicationProvider.getApplicationContext<OfflineTranscriberApp>()
+    private fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    private fun mics() = Thread.getAllStackTraces().keys.count { it.name == "mic-capture" && it.isAlive }
+    private fun alerts() = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).allNotifications.map { it.extras.getString("android.title") }
+
+    @Test fun stopsWhenNobodySpeaksAndClosesTheMicrophone() {
+        var now = 1_000_000L
+        live.clock = { now }; live.tickMs = 20
+        var closed = 0
+        runBlocking { assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        assertTrue(live.attach { closed++ })
+        say()
+        Thread.sleep(200)
+        now += 9 * 60_000
+        Thread.sleep(300)
+        assertEquals("still listening after nine minutes", LiveSource.MICROPHONE, live.source.value)
+        now += 10 * 60_000   // on a busy computer the last words can be noticed only now
+        waitFor("stopped") { now += 60_000; live.source.value == null }
+        assertEquals(1, closed)
+        assertFalse("nothing may open the microphone now", live.attach { })
+        assertTrue(live.problem.value!!.contains("10 minutes"))
+        assertEquals(1, runBlocking { texts() }.size)
+        // opening the app again starts a new conversation
+        runBlocking { assertTrue(live.begin(LiveSource.MICROPHONE, opened = true)) }
+        assertTrue(live.text.value.isEmpty)
+        runBlocking { live.end() }
+    }
+
+    @Test fun withoutALimitALongSilenceStartsANewConversation() {
+        var now = 1_000_000L
+        live.clock = { now }; live.tickMs = 20
+        runBlocking { c.settings.update { it.copy(stopAfterMinutes = 0) }; assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        say()
+        Thread.sleep(200)
+        now += 31 * 60_000
+        waitFor("new conversation") { now += 60_000; live.text.value.isEmpty }
+        assertEquals(LiveSource.MICROPHONE, live.source.value)
+        say()
+        runBlocking { live.end() }
+        assertEquals(2, runBlocking { texts() }.size)
+    }
+
+    @Test fun aCallIsMarkedAndDoesNotCountAsSilence() {
+        var now = 1_000_000L
+        live.clock = { now }; live.tickMs = 20
+        runBlocking { assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        say()
+        live.silenced(LiveController.MIC_TAKEN)
+        now += 20 * 60_000
+        Thread.sleep(300)
+        assertEquals(LiveSource.MICROPHONE, live.source.value)
+        live.silenced(null)
+        waitFor("mark") { live.text.value.plain().contains("[No sound for 20 minutes") }
+        runBlocking { live.end() }
+        assertTrue(runBlocking { texts() }.single().contains("[No sound for 20 minutes"))
+    }
+
+    @Test fun silenceIsNotSavedAgainAndAgain() {
+        live.tickMs = 20
+        runBlocking { assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        say()
+        repeat(40) { live.feed(FloatArray(1600)); Thread.sleep(5) }
+        Thread.sleep(500)
+        val at = runBlocking { history() }.single().updatedAt
+        repeat(20) { live.feed(FloatArray(1600)); Thread.sleep(40) }
+        assertEquals(at, runBlocking { history() }.single().updatedAt)
+        runBlocking { live.end() }
+    }
+
+    @Test fun anEditInHistoryStaysWhileListening() {
+        runBlocking { assertTrue(live.begin(LiveSource.MICROPHONE)) }
+        say()
+        runBlocking {
+            live.exportDocument()
+            val h = history().single()
+            c.transcriptions.editSegment(c.transcriptions.segmentsOf(h.id).last().id, "MY CORRECTION")
+        }
+        say()
+        runBlocking { live.end() }
+        val t = runBlocking { texts() }.single()
+        println("AFTER EDIT: $t")
+        assertTrue(t, t.contains("MY CORRECTION"))
+        assertEquals(t, 1, Regex("fellow Americans", RegexOption.IGNORE_CASE).findAll(t).count())
+    }
+
+    @Test fun deletingAllDataClosesTheMicrophone() {
+        val s = org.robolectric.Robolectric.buildService(LiveTranscriptionService::class.java, android.content.Intent(app, LiveTranscriptionService::class.java)).create().startCommand(0, 1)
+        waitFor("listening") { idle(); live.source.value != null && mics() == 1 }
+        val job = Thread { runBlocking { c.deleteAllData() } }.apply { start() }
+        waitFor("closed") { idle(); !job.isAlive && mics() == 0 && live.source.value == null }
+        waitFor("service ended") { idle(); org.robolectric.Shadows.shadowOf(s.get()).isStoppedBySelf }
+        assertFalse("the user asked for it", "VoxNote is not listening" in alerts())
+    }
+
+    @Test fun saysSoWhenListeningEndsByItself() {
+        live.tickMs = 20
+        var now = System.currentTimeMillis()
+        live.clock = { now }
+        org.robolectric.Robolectric.buildService(LiveTranscriptionService::class.java, android.content.Intent(app, LiveTranscriptionService::class.java)).create().startCommand(0, 1)
+        waitFor("listening") { idle(); live.source.value != null && mics() == 1 }
+        now += 11 * 60_000
+        waitFor("notification") { now += 60_000; idle(); mics() == 0 && "VoxNote is not listening" in alerts() }
+    }
+
+    @Test fun saysSoWhenAndroidEndedTheApp() {
+        val s = org.robolectric.Robolectric.buildService(LiveTranscriptionService::class.java).create()
+        assertEquals(android.app.Service.START_NOT_STICKY, s.get().onStartCommand(null, 0, 1))
+        assertTrue("VoxNote is not listening" in alerts())
+    }
+
+    @Test fun moreKeywordsThanTheRecogniserTakesAreAllUsed() {
+        val lines = listOf("Americans | fellows") + (1..700).map { "Zorblat$it" }
+        runBlocking {
+            c.vocabulary.commit(c.vocabulary.preview(com.offlinetranscriber.vocab.KeywordImport.parseAuto(lines.joinToString("\n"), null)), null)
+            c.vocabulary.save(null, "Kountry", listOf("country"), "Custom", null, null, false)   // an exact spelling, whatever the recogniser listens for
+            assertTrue(live.begin(LiveSource.MICROPHONE))
+        }
+        assertEquals(TinyBoost.MAX_PHRASES, live.active.value.ids.size)
+        waitFor("ready") { live.text.value.ready }
+        for (i in jfk.indices step 1600) { live.feed(jfk.copyOfRange(i, minOf(i + 1600, jfk.size))); Thread.sleep(8) }
+        runBlocking { live.end() }
+        assertTrue(live.text.value.plain(), live.text.value.plain().contains("for your Kountry", ignoreCase = true))
+        assertTrue(runBlocking { history() }.single().vocabularyNote!!.contains("listened for 500"))
+    }
 }

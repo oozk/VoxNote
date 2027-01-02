@@ -136,7 +136,7 @@ class ChunkedTranscriber(private val engine: SpeechEngine) {
             val suggestions = ArrayList<CorrectionSuggestion>()
             if (corrector != null) {
                 segments.forEachIndexed { i, s ->
-                    val (sugg, recognized) = corrector.analyze(i, s.text)
+                    val (sugg, recognized) = corrector.analyze(i, s.text, result.detectedLanguage ?: language)
                     suggestions.addAll(sugg)
                     seen.addAll(recognized)
                     sugg.filter { it.confidence >= 0.9 }.forEach { seen.add(it.termId) }

@@ -17,7 +17,7 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 
 | Area | What's included |
 |---|---|
-| Live | **TinyASR**: streaming text with punctuation, large adjustable type, automatic switching between your languages, My Vocabulary while speaking, works with the screen off. Also for **audio played by other apps** (Android 10+) |
+| Live | **TinyASR**: streaming text with punctuation, large adjustable type, automatic switching between your languages, My Vocabulary while speaking, works with the screen off, and stops after 10 minutes in which nobody speaks (adjustable). Also for **audio played by other apps** (Android 10+) |
 | As in Live Transcribe | Listens as soon as the app opens; **Clear** and **Hold**; pinch to change the text size; **typed replies**, shown large or read aloud; **vibrates when a name is said**; **sound labels** (music, doorbell, alarm, laughter and more); choice of microphone; search through all saved text; automatic deletion after some days; opens from Android's accessibility button. Not possible here: 120 languages, sign language, and a second screen on foldables |
 | Languages | Bundled: English, Dutch, French, German, Turkish, and the others in the same packs (Ukrainian, Russian, Swedish, Norwegian, Danish, Icelandic, Afrikaans, Azerbaijani). More packs (75 languages in all) can be imported |
 | Optional engines | For audio files and dictation, when you import a model. **whisper.cpp v1.9.5**: GGML Whisper tiny to large-v3-turbo, keyword boost, Silero VAD. **transcribe.cpp 0.4.2**: GGUF Parakeet (fast, 25 European languages), Moonshine, SenseVoice, Canary, Whisper GGUF and more. CPU, configurable threads and quality, auto or manual language |
@@ -29,7 +29,7 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 | Voice input | System `RecognitionService`, `RECOGNIZE_SPEECH` popup (SwiftKey, website voice search), voice keyboard (for keyboards whose mic key switches to a voice keyboard, e.g. HeliBoard and FlorisBoard). Gboard can't use it |
 | Audio files | Import from storage, the Share menu and "Open with": WAV, MP3, M4A/AAC, FLAC, OGG, OPUS, video sound |
 | Copy and share | **Copy** and **Share** on the live screen and in History. Share hands a TXT, Word, subtitle, Markdown or JSON file to any app, such as Google Drive or OneDrive; hold a text in History to share several. The upload is done by that app, VoxNote has no internet access |
-| Word list | **Add word** on the live screen works at once, also while listening. **Import** and **Export** (CSV or TXT) in My Vocabulary; an exported CSV restores every detail |
+| Word list | **Add word** on the live screen works at once, also while listening. **Import** and **Export** (CSV or TXT) in My Vocabulary; **Full backup** in one file: keywords, replacements, names and, if you want, the named voices |
 | Transcript | Edit, restore original, uncertain parts shaded, search, find and replace, tap to play, suggestions with accept/reject/undo. Export TXT, timestamped TXT, DOCX, SRT, VTT (speaker voice tags), Markdown, JSON |
 | Shortcuts | Quick Settings tile and home-screen widget (one tap to listen), saved **modes** (model, language, vocabulary categories, speakers, filler removal) |
 | Models | Import by copy or register in place. GGML and GGUF compatibility is read from the file, then confirmed by a real load. Speaker, VAD and LLM files are recognised. RAM check before loading. Optional Hugging Face catalogue opened in the browser |
@@ -45,7 +45,7 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 
 ## Licences
 
-App code: yours. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model and LiteRT by Google, Apache 2.0. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
+App code: yours. Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and hunspell dictionaries, see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model and LiteRT by Google, Apache 2.0. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
 `*/src/main/cpp/third_party/`). Models you download carry their own licences: Whisper is MIT,
 Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. Test audio:
 `app/src/test/resources/README.md`.

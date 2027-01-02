@@ -10,7 +10,7 @@ package com.offlinetranscriber.vocab
  *
  * The prompt is limited (whisper.cpp uses at most ~224 prompt tokens), so terms
  * are ranked: starred terms first, then terms already heard earlier in this
- * recording, then terms frequently found in past transcripts.
+ * recording, then terms frequently found in past transcripts, then the newest ones.
  */
 object PromptBuilder {
     const val MAX_PROMPT_TOKENS = 200        // leave room inside whisper's 224-token limit
@@ -23,7 +23,7 @@ object PromptBuilder {
             compareByDescending<VocabTerm> { it.priority }
                 .thenByDescending { it.id in seenInThisRecording }
                 .thenByDescending { it.hitCount }
-                .thenBy { it.phrase.length }
+                .thenByDescending { it.id }
         )
 
     /**

@@ -21,6 +21,14 @@ class VoiceRepository(private val dao: VoiceDao) {
         return old?.id ?: id
     }
 
+    /** Adds voices from a backup whose name is not known here yet. Returns how many. */
+    suspend fun restore(list: List<KnownVoice>): Int {
+        val have = dao.all().mapTo(HashSet()) { it.name.lowercase() }
+        val fresh = list.filter { have.add(it.name.lowercase()) }
+        fresh.forEach { dao.put(VoiceEntity(0, it.name, bytes(it.prints), it.prints[0].size)) }
+        return fresh.size
+    }
+
     suspend fun rename(id: Long, name: String) { if (name.isNotBlank()) dao.rename(id, name.trim()) }
     suspend fun forget(id: Long) = dao.delete(id)
 

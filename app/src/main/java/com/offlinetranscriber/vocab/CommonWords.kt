@@ -1,34 +1,53 @@
 package com.offlinetranscriber.vocab
 
 /**
- * Frequent English words. A fuzzy or case-only match on one of these is treated with
- * suspicion (e.g. the ordinary word "apple" should not silently become the company "Apple").
+ * Ordinary words per language. A fuzzy or case-only match on one of these is treated with suspicion:
+ * the word "apple" should not silently become the company "Apple". The guard looks at the language that is
+ * spoken, because the name "Onur" is an ordinary word in Turkish but not in English.
+ *
+ * The lists hold the most frequent words that a dictionary knows in lower case (docs/TESTING.md says how they were made).
  */
 object CommonWords {
-    private val words: Set<String> = """
-        a about above after again against all almost also always am among an and another any are around as
-        at away back be because been before being below best better between big both but by call came can
-        case change children city close come company could country course day days did different do does
-        done down during each early end enough even ever every eye face fact family far feel few find first
-        follow food for form found four free friend from full game gave get give go going good got government
-        great group had hand hard has have he head hear help her here high him his home house how however i
-        if important in into is it its just keep kind know land large last later lead least left less let life
-        light like line little live long look made make man many market may me mean men might mind money more
-        most mother move much must my name near need never new next night no not nothing now number of off
-        often old on once one only open or order other our out over own page part people place play point
-        power present problem program public put question quite read real right room round run said same saw
-        say school second see seem sent service set she should show side since small so some something sound
-        start state still stop story study such sure system take talk tell than that the their them then there
-        these they thing things think this those though thought three through time to today together told too
-        took toward tree true try turn two under until up upon us use used very want war was water waters way
-        we well went were what when where which while white who whole why will with without word words work
-        world would write year years yes yet you young your
+    private val LANGUAGES = linkedMapOf("en" to "English", "nl" to "Dutch", "fr" to "French", "de" to "German", "tr" to "Turkish", "es" to "Spanish")
+    private const val NAMES = "names"
+    private val loaded = HashMap<String, Set<String>>()
+
+    /** Ordinary English words that are also well-known names of companies and products. */
+    private val NAMES_TOO = """
         apple apples amazon shell visa target gap oracle mercury jaguar puma dove orange windows office word
         excel teams slack zoom chrome edge safari android fire kindle echo ring nest bird square stripe
-        sharp canon nikon delta united frontier spirit discovery genesis eclipse phoenix atlas titan
-        general standard national american international global first prime capital pacific atlantic
-        mass gas
+        sharp canon delta united frontier spirit discovery genesis eclipse phoenix atlas titan
     """.trim().split(Regex("""\s+""")).toHashSet()
 
-    fun isCommon(word: String): Boolean = word.lowercase() in words
+    private fun code(language: String?) = language?.substringBefore('-')?.substringBefore('_')?.lowercase()
+
+    private fun words(code: String): Set<String>? = synchronized(loaded) {
+        if (code !in LANGUAGES && code != NAMES) return null
+        loaded.getOrPut(code) {
+            CommonWords::class.java.getResourceAsStream("/words/$code.txt")?.bufferedReader()?.useLines { l -> l.filterTo(HashSet(50_000)) { it.isNotEmpty() } }.orEmpty()
+        }
+    }
+
+    /** Is there a word list for [language]? Without one nothing can be said about a word. */
+    fun knows(language: String?) = code(language) in LANGUAGES
+
+    /** [language]: what is being spoken; not known or without a list = English. */
+    fun isCommon(word: String, language: String? = null): Boolean {
+        val c = code(language)?.takeIf { it in LANGUAGES } ?: "en"
+        val w = lower(word, c)
+        return w in words(c).orEmpty() || c == "en" && w in NAMES_TOO
+    }
+
+    // Turkish I and İ are two letters
+    private fun lower(s: String, code: String) = (if (code == "tr") s.replace('I', 'ı').replace('İ', 'i') else s).lowercase().replace("ß", "ss")
+
+    /** A name or foreign word that people use often, so it is not a misspelling of something else. */
+    fun isKnownName(word: String): Boolean = word.lowercase() in words(NAMES).orEmpty()
+
+    /** The names of the languages in which every word of [phrase] is an ordinary word. */
+    fun ordinaryIn(phrase: String): List<String> {
+        val parts = Regex("""[\p{L}\p{N}]+""").findAll(phrase).map { it.value }.toList()
+        if (parts.isEmpty()) return emptyList()
+        return LANGUAGES.filterKeys { c -> parts.all { isCommon(it, c) } }.values.toList()
+    }
 }

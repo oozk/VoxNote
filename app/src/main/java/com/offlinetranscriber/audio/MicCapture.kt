@@ -19,30 +19,43 @@ class MicCapture(
     private val microphone: String,
     private val onFrames: (FloatArray) -> Unit,
     private val onError: (String) -> Unit = {},
+    /** The microphone is open but gives no sound: another app has it, or it is muted. */
+    private val onSilence: (Silence) -> Unit = {},
 ) {
+    enum class Silence { NONE, TAKEN, MUTED }
+
     @Volatile private var running = false
     private var thread: Thread? = null
+    private var record: AudioRecord? = null
+    @Volatile private var taken = false
 
     @SuppressLint("MissingPermission")
     fun start(): Boolean {
         val (rec, rate) = open() ?: return false
         val release = Microphones.use(context, microphone, rec)
         running = true
+        record = rec
+        val watcher = if (Build.VERSION.SDK_INT >= 29) object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>) { taken = configs.any { it.isClientSilenced } }
+        }.also { w -> runCatching { rec.registerAudioRecordingCallback({ it.run() }, w) } } else null
         thread = Thread({
             val resampler = StreamingResampler(rate)
             val buf = ShortArray(rate / 10)
+            val quiet = SilenceWatch(rate)
             try {
                 rec.startRecording()
                 while (running) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n < 0) throw IllegalStateException("The microphone stopped (error $n)")
                     if (n == 0) continue
+                    quiet.heard(buf, n, taken)?.let(onSilence)
                     val f = FloatArray(n) { buf[it] / 32768f }
                     onFrames(if (resampler.isPassthrough) f else resampler.process(f))
                 }
             } catch (t: Throwable) {
                 onError(t.message ?: "Microphone error")
             } finally {
+                if (Build.VERSION.SDK_INT >= 29 && watcher != null) runCatching { rec.unregisterAudioRecordingCallback(watcher) }
                 runCatching { rec.stop() }
                 rec.release()
                 release()
@@ -51,10 +64,20 @@ class MicCapture(
         return true
     }
 
-    fun stop() {
+    /** Closes the microphone. When this returns true it is closed for certain. */
+    fun stop(): Boolean {
         running = false
-        thread?.join(1000)
+        val t = thread ?: return true
+        t.join(1000)
+        if (t.isAlive) {
+            // stuck in a read: ending the recording wakes it up
+            runCatching { record?.stop() }
+            t.join(1000)
+        }
+        if (t.isAlive) return false
         thread = null
+        record = null
+        return true
     }
 
     companion object {
@@ -73,6 +96,31 @@ class MicCapture(
             }
             return null
         }
+    }
+}
+
+/** Notices a microphone that gives nothing at all: a real one always has a little noise. */
+class SilenceWatch(private val rate: Int) {
+    private var zeros = 0L
+    private var before = false
+    private var state = MicCapture.Silence.NONE
+
+    /** The new state when it changed, else null. [taken]: Android says another app has the microphone. */
+    fun heard(buf: ShortArray, n: Int, taken: Boolean): MicCapture.Silence? {
+        var i = 0
+        while (i < n && buf[i].toInt() == 0) i++
+        if (taken != before) zeros = 0   // what came before says nothing about now
+        before = taken
+        zeros = if (i == n) zeros + n else 0
+        val now = when {
+            zeros >= 3L * rate && !taken -> MicCapture.Silence.MUTED
+            taken && zeros > 0 -> MicCapture.Silence.TAKEN
+            zeros == 0L -> MicCapture.Silence.NONE
+            else -> state
+        }
+        if (now == state) return null
+        state = now
+        return now
     }
 }
 

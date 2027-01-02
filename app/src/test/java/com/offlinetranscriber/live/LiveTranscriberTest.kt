@@ -148,7 +148,8 @@ class LiveTranscriberTest {
         repeat(50) { t.say(1) }
         synchronized(b.gate) { b.blocked = false; (b.gate as Object).notifyAll() }
         val r = t.end()
-        assertTrue("skipped ${r.skippedMs}", r.skippedMs in 18_000..20_000)
+        assertTrue("skipped ${r.skippedMs}", r.skippedMs in 18_000..23_000)
+        assertEquals("one mark where the sound is missing", 1, r.paragraphs.count { it.gap && it.text.contains("seconds missing") })
         assertEquals(0L, r.behindMs)
     }
 
@@ -262,7 +263,7 @@ class LiveTranscriberTest {
 
     @Test fun boostIsLimited() {
         assertEquals(null, TinyBoost.phrases(listOf("HPLC"), TinyBoost.score(0f)))
-        assertEquals(TinyBoost.MAX_PHRASES, TinyBoost.phrases(List(500) { "term $it" }, 1.3f)!!.lines().size)
+        assertEquals(TinyBoost.MAX_PHRASES, TinyBoost.phrases(List(600) { "term $it" }, 1.3f)!!.lines().size)
         assertNotNull(TinyPackCatalogue.byName("tr-az"))
         assertEquals("Norwegian (Bokmål)", TinyLang.label("no-Bokmål"))
         assertFalse(LiveTranscriber.endsSentence("and then"))

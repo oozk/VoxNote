@@ -34,31 +34,47 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
      * Saves the text of a live transcription (there is no audio). Called repeatedly during a long one,
      * so a crash loses a few seconds at most. Returns its id. [names]: the voices that have one. [speakersBefore]:
      * who said each part at the last save, so that a speaker the user corrected in History is left alone.
+     * [listenedFor]: how many of [terms] the recogniser knew. [polish] shows words after an edited part.
      */
     suspend fun saveLive(id: Long?, title: String, paragraphs: List<com.offlinetranscriber.live.LiveParagraph>, terms: List<com.offlinetranscriber.vocab.VocabTerm>,
-                         names: Map<Int, String> = emptyMap(), speakersBefore: List<Int?> = emptyList()): Long = db.withTransaction {
+                         names: Map<Int, String> = emptyMap(), speakersBefore: List<Int?> = emptyList(), listenedFor: Int = terms.size,
+                         polish: (String, String) -> String = { t, _ -> t }): Long = db.withTransaction {
         val old = id?.let { jobs.get(it) }
         val t = (old ?: TranscriptionEntity(title = title, audioPath = "", modelName = "TinyASR live")).copy(
             status = JobStatus.COMPLETED, progress = 1f, audioDurationMs = paragraphs.lastOrNull()?.endMs ?: 0,
             languageDetected = paragraphs.groupingBy { it.language }.eachCount().maxByOrNull { it.value }?.key?.let { com.offlinetranscriber.live.TinyLang.base(it) },
-            speakerNames = nameLines(names + (if (paragraphs.any { it.typed }) mapOf(TYPED_SPEAKER to "Me") else emptyMap()) + old?.speakerNameMap().orEmpty()),
-            vocabularyNote = if (terms.isEmpty()) "No vocabulary used." else "${terms.size} vocabulary terms (TinyASR).",
+            speakerNames = nameLines(names + (if (paragraphs.any { it.typed }) mapOf(TYPED_SPEAKER to "Me") else emptyMap()) +
+                // a name with a question mark was the app's own guess
+                old?.speakerNameMap().orEmpty().filterValues { !it.endsWith("?") }),
+            vocabularyNote = if (terms.isEmpty()) "No vocabulary used." else "${terms.size} vocabulary terms (TinyASR)." +
+                (if (listenedFor < terms.size) " The recogniser listened for $listenedFor of them; all were used to correct the text." else ""),
             updatedAt = System.currentTimeMillis())
         val tid = if (old == null) jobs.insert(t) else { jobs.update(t); old.id }
-        // parts that did not change stay as they are, with any edits made to them in the meantime
+        // parts that did not change stay as they are, and so do parts that the user edited
         val stored = segments.forTranscription(tid)
-        val same = stored.zip(paragraphs).takeWhile { (s, p) -> s.originalText == p.raw }.size
-        stored.drop(same).forEach { segments.delete(it.id) }
-        val changed = (0 until same).filter { i -> i < speakersBefore.size && !paragraphs[i].typed && paragraphs[i].speaker != speakersBefore[i] }
-        if (changed.isNotEmpty()) segments.updateAll(changed.map { stored[it].copy(speaker = paragraphs[it].speaker) })
-        val fresh = paragraphs.drop(same)
+        val plan = LivePlan.make(stored, paragraphs)
+        val kept = plan.filterIsInstance<LivePlan.Keep>().mapTo(HashSet()) { it.segment.id }
+        stored.forEach { if (it.id !in kept) segments.delete(it.id) }
+        val moved = plan.mapIndexedNotNull { at, slot ->
+            if (slot !is LivePlan.Keep) return@mapIndexedNotNull null
+            val p = paragraphs.getOrNull(slot.paragraph)
+            val speaker = if (p != null && slot.paragraph < speakersBefore.size && !p.typed && p.speaker != speakersBefore[slot.paragraph]) p.speaker else slot.segment.speaker
+            slot.segment.copy(position = at, speaker = speaker).takeIf { it != slot.segment }
+        }
+        if (moved.isNotEmpty()) segments.updateAll(moved)
+        val places = plan.withIndex().filter { it.value is LivePlan.Fresh }
+        val fresh = places.map { (_, slot) ->
+            slot as LivePlan.Fresh
+            val p = paragraphs[slot.paragraph]
+            if (slot.rest == null) p else p.copy(raw = slot.rest, text = polish(slot.rest, p.language))
+        }
         val ids = segments.insertAll(fresh.mapIndexed { i, p ->
-            SegmentEntity(transcriptionId = tid, position = same + i, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text,
+            SegmentEntity(transcriptionId = tid, position = places[i].index, startMs = p.startMs, endMs = p.endMs, originalText = p.raw, text = p.text,
                 speaker = if (p.typed) TYPED_SPEAKER else p.speaker)
         })
         if (terms.isNotEmpty() && fresh.isNotEmpty()) {
             val engine = CorrectionEngine(terms)
-            val s = fresh.flatMapIndexed { i, p -> if (p.typed) emptyList() else engine.analyze(i, p.text).first.map { g ->
+            val s = fresh.flatMapIndexed { i, p -> if (p.typed || p.gap) emptyList() else engine.analyze(i, p.text, p.language).first.map { g ->
                 SuggestionEntity(transcriptionId = tid, segmentId = ids[i], startOffset = g.start, endOffset = g.end, original = g.original,
                     replacement = g.replacement, termId = g.termId, confidence = g.confidence, kind = g.kind.name)
             } }
@@ -125,6 +141,13 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         }
     }
 
+    /** Queues the jobs that Android stopped after its time limit for work in the background. Returns how many. */
+    suspend fun resumePaused(): Int {
+        val paused = jobs.withStatus(listOf(JobStatus.INTERRUPTED)).filter { it.error == PAUSED }
+        paused.forEach { queue(it.id, null, null, null) }
+        return paused.size
+    }
+
     suspend fun workFilesToKeep(): Set<String> =
         jobs.withStatus(listOf(JobStatus.INTERRUPTED, JobStatus.FAILED, JobStatus.CANCELLED, JobStatus.QUEUED))
             .mapNotNull { it.pcmPath }.toSet()
@@ -176,12 +199,12 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
 
     suspend fun editSegment(segmentId: Long, text: String) {
         val s = segments.get(segmentId) ?: return
-        segments.update(s.copy(text = text))
+        segments.update(s.copy(text = text, edited = true))
     }
 
     suspend fun restoreOriginal(segmentId: Long) {
         val s = segments.get(segmentId) ?: return
-        s.originalText?.let { segments.update(s.copy(text = it)) }
+        s.originalText?.let { segments.update(s.copy(text = it, edited = true)) }
     }
 
     /** Applies an accepted correction to the current segment text (which may have been edited since). */
@@ -193,7 +216,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
             suggestions.update(sug.copy(status = SuggestionStatus.STALE))
             return@withTransaction false
         }
-        segments.update(seg.copy(text = seg.text.replaceRange(at, at + sug.original.length, sug.replacement)))
+        segments.update(seg.copy(text = seg.text.replaceRange(at, at + sug.original.length, sug.replacement), edited = true))
         suggestions.update(sug.copy(status = SuggestionStatus.ACCEPTED))
         true
     }
@@ -208,7 +231,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         val sug = suggestions.get(id) ?: return@withTransaction
         val seg = segments.get(sug.segmentId) ?: return@withTransaction
         val at = CorrectionEngine.locate(seg.text, sug.replacement, sug.startOffset)
-        if (at >= 0) segments.update(seg.copy(text = seg.text.replaceRange(at, at + sug.replacement.length, sug.original)))
+        if (at >= 0) segments.update(seg.copy(text = seg.text.replaceRange(at, at + sug.replacement.length, sug.original), edited = true))
         suggestions.update(sug.copy(status = SuggestionStatus.REJECTED))
     }
 
@@ -227,7 +250,7 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
         var count = 0
         val changed = segments.forTranscription(tid).mapNotNull { s ->
             val n = regex.findAll(s.text).count()
-            if (n == 0) null else { count += n; s.copy(text = regex.replace(s.text, Regex.escapeReplacement(replace))) }
+            if (n == 0) null else { count += n; s.copy(text = regex.replace(s.text, Regex.escapeReplacement(replace)), edited = true) }
         }
         if (changed.isNotEmpty()) segments.updateAll(changed)
         return count
@@ -253,6 +276,8 @@ class TranscriptionRepository(private val db: AppDatabase, private val storage: 
     companion object {
         /** Marks typed replies in a saved live text (1 in version 2.1, with the same name "Me"). */
         const val TYPED_SPEAKER = 0
+
+        const val PAUSED = "Android paused this long job. It goes on by itself when you open VoxNote."
 
         fun findRegex(find: String, matchCase: Boolean, wholeWord: Boolean): Regex {
             val p = Regex.escape(find).let { if (wholeWord) "(?<![\\p{L}\\p{N}])$it(?![\\p{L}\\p{N}])" else it }

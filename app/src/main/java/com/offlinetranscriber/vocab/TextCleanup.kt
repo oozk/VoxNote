@@ -14,9 +14,25 @@ object TextCleanup {
         "de" -> setOf("äh", "ähm", "öhm")
         "fr" -> setOf("euh", "heu")
         "nl" -> setOf("eh", "ehm", "uhm")
-        "es" -> setOf("eh", "em", "este")
+        "es" -> setOf("eh", "em")
         "it" -> setOf("ehm", "eh", "uhm")
-        "tr" -> setOf("ıı", "ııı", "şey")
+        "tr" -> setOf("ıı", "ııı")
+        else -> emptySet()
+    }
+
+    /**
+     * The little words people get stuck on. Only these are collapsed: every other repeat can be meant, such as
+     * "no, no, no", "very very very" or the digits of a phone number.
+     * Words that are also a number or sound like one are left out ("een", "bir", "to").
+     */
+    private fun stutters(lang: String?): Set<String> = when (lang?.substringBefore('-')?.substringBefore('_')?.lowercase()) {
+        null, "en" -> setOf("i", "the", "and", "but", "we", "you", "he", "she", "they", "it", "of", "in", "on", "at", "is", "was", "my", "that", "this", "if", "with", "i'm", "it's")
+        "nl" -> setOf("ik", "de", "het", "en", "maar", "we", "wij", "je", "hij", "ze", "dat", "die", "dit", "van", "in", "op", "is", "met", "voor", "als")
+        "fr" -> setOf("je", "le", "les", "et", "de", "des", "on", "il", "elle", "nous", "vous", "que", "c'est", "mais", "dans", "pour")
+        "de" -> setOf("ich", "der", "die", "das", "ein", "eine", "und", "aber", "wir", "er", "sie", "es", "zu", "in", "mit", "ist", "dass")
+        "tr" -> setOf("ben", "ve", "bu", "ama", "biz", "için", "ile")
+        "es" -> setOf("yo", "el", "los", "las", "un", "una", "de", "que", "en", "pero", "es", "con")
+        "it" -> setOf("io", "il", "un", "una", "di", "che", "ma", "con")
         else -> emptySet()
     }
 
@@ -32,7 +48,7 @@ object TextCleanup {
         while (i < parts.size) {
             val p = parts[i]
             val isWord = p.first().isLetterOrDigit() || p.first() == '\''
-            if (isWord && p.lowercase() in fillers) {
+            if (isWord && p.lowercase() in fillers && !(p.length > 1 && p.all { it.isUpperCase() })) {   // "ER" and "HMM" are abbreviations
                 // "we, uh, ran" -> "we ran": drop the filler with the commas around it
                 val prev = out.lastOrNull()
                 if (prev != null && !prev.first().isLetterOrDigit() && prev.trim() == ",") out[out.size - 1] = " "
@@ -45,7 +61,7 @@ object TextCleanup {
             i++
         }
         var s = out.joinToString("")
-        s = collapseStutters(s)
+        s = collapseStutters(s, language)
         s = s.replace(Regex("""\s+([,.!?;:])"""), "$1")
             .replace(Regex("""^[\s,]+"""), "")
             .replace(Regex("""([.!?]\s+|^)([,;]\s*)"""), "$1")
@@ -58,9 +74,13 @@ object TextCleanup {
         return s
     }
 
-    /** "I I I I think" -> "I think"; "the the" (2x) is kept, as it can be intentional. */
-    fun collapseStutters(text: String): String =
-        Regex("""\b([\p{L}\p{N}'’]+)(?:[\s,]+\1\b){2,}""", RegexOption.IGNORE_CASE).replace(text) { it.groupValues[1] }
+    private val REPEATED = Regex("""(?<![\p{L}\p{N}'’])([\p{L}'’]+)(?:[\s,]+\1(?![\p{L}\p{N}'’])){2,}""", setOf(RegexOption.IGNORE_CASE))
+
+    /** "I I I I think" -> "I think"; "the the" (2x) is kept, as it can be intentional. Digits are never touched. */
+    fun collapseStutters(text: String, language: String? = null): String {
+        val little = stutters(language)
+        return REPEATED.replace(text) { if (it.groupValues[1].lowercase().replace('’', '\'') in little) it.groupValues[1] else it.value }
+    }
 }
 
 /** A user-defined exact replacement rule. */

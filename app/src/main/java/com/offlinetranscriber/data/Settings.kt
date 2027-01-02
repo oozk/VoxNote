@@ -38,7 +38,7 @@ data class AppSettings(
     /** Vocabulary in the decoder prompt (decoder context). */
     val vocabularyPrompt: Boolean = true,
     /** Decoder logit boost towards keyword spellings. */
-    val vocabularyBoost: BoostLevel = BoostLevel.LOW,
+    val vocabularyBoost: BoostLevel = BoostLevel.MEDIUM,   // the strongest level that put in no words that were not said (docs/TESTING.md)
     /** Local post-processing: propose corrections. */
     val suggestCorrections: Boolean = true,
     /** Automatically apply corrections at/above [autoApplyThreshold] (exact listed alternative spellings). */
@@ -75,6 +75,8 @@ data class AppSettings(
     val listenOnOpen: Boolean = true,
     /** Go on listening when another app is opened or the screen is off. */
     val listenInBackground: Boolean = true,
+    /** Stop listening after this many minutes in which nobody speaks; 0 = go on. */
+    val stopAfterMinutes: Int = 10,
     /** Vibrate when someone says one of these names. */
     val alertNames: List<String> = emptyList(),
     /** Show sounds such as music, a doorbell or laughter. */
@@ -133,6 +135,7 @@ data class AppSettings(
                 saveLiveText = b("saveLiveText", d.saveLiveText),
                 listenOnOpen = b("listenOnOpen", d.listenOnOpen),
                 listenInBackground = b("listenInBackground", d.listenInBackground),
+                stopAfterMinutes = m["stopAfterMinutes"]?.toIntOrNull() ?: d.stopAfterMinutes,
                 alertNames = m["alertNames"]?.lines()?.filter { it.isNotBlank() } ?: d.alertNames,
                 soundLabels = b("soundLabels", d.soundLabels),
                 liveSpeakers = b("liveSpeakers", d.liveSpeakers),
@@ -174,6 +177,7 @@ data class AppSettings(
             put("saveLiveText", s.saveLiveText.toString())
             put("listenOnOpen", s.listenOnOpen.toString())
             put("listenInBackground", s.listenInBackground.toString())
+            put("stopAfterMinutes", s.stopAfterMinutes.toString())
             put("alertNames", s.alertNames.joinToString("\n"))
             put("soundLabels", s.soundLabels.toString())
             put("liveSpeakers", s.liveSpeakers.toString())

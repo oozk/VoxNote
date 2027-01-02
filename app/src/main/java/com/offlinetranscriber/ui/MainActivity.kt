@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        appVm.container.onScreen = true
+        appVm.resumePaused()
         val comingBack = leftForOwnScreen > 0 && SystemClock.elapsedRealtime() - leftForOwnScreen < OWN_SCREEN_MS
         leftForOwnScreen = 0
         opening = !appVm.recreating && !comingBack
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        appVm.container.onScreen = false
         appVm.recreating = isChangingConfigurations
         if (!isChangingConfigurations && leftForOwnScreen == 0L) appVm.left()
     }

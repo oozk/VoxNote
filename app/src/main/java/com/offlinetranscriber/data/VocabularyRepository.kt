@@ -117,7 +117,7 @@ class VocabularyRepository(private val db: AppDatabase) {
     /** Vocabulary for a transcription run (all, or only the chosen categories). */
     suspend fun termsFor(categoriesFilter: List<String>): List<VocabTerm> {
         val list = if (categoriesFilter.isEmpty()) keywords.all() else keywords.inCategories(categoriesFilter)
-        return list.map { VocabTerm(it.id, it.phrase, it.alternativeList, it.category, it.pronunciation, it.priority, it.hitCount) }
+        return list.map { it.toTerm() }
     }
 
     // ---------- word replacements ----------
@@ -130,6 +130,7 @@ class VocabularyRepository(private val db: AppDatabase) {
         else db.replacements().update(WordReplacementEntity(id = id, find = f, replace = replace, wholeWord = wholeWord, matchCase = matchCase))
     }
 
+    suspend fun addReplacement(r: WordReplacementEntity) = db.replacements().insert(r)
     suspend fun setReplacementEnabled(r: WordReplacementEntity, enabled: Boolean) = db.replacements().update(r.copy(enabled = enabled))
     suspend fun deleteReplacement(id: Long) = db.replacements().delete(id)
 

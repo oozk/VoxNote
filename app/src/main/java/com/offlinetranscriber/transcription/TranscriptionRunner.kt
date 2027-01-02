@@ -20,7 +20,9 @@ import com.offlinetranscriber.engine.TranscriptionCancelledException
 import com.offlinetranscriber.engine.VadModel
 import com.offlinetranscriber.vocab.TextPipeline
 import com.offlinetranscriber.vocab.CorrectionEngine
+import com.offlinetranscriber.data.TranscriptionRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,9 +77,15 @@ class TranscriptionRunner(private val c: AppContainer) {
         transcriber?.cancel()
     }
 
+    @Volatile private var paused = false
+
+    /** Stops the current job in such a way that it goes on from the last finished part later. */
+    fun pause() { paused = true; cancelCurrent() }
+
     /** Runs until no QUEUED job is left. */
     suspend fun runQueue() {
-        while (true) {
+        paused = false
+        while (!paused) {
             val job = c.transcriptions.nextQueued() ?: break
             cancelRequested.set(false)
             process(job)
@@ -186,11 +194,11 @@ class TranscriptionRunner(private val c: AppContainer) {
             save(job.copy(status = JobStatus.COMPLETED, progress = 1f, error = null, pcmPath = if (keepPcm) job.pcmPath else null))
         } catch (e: Throwable) {
             val cancelled = e is TranscriptionCancelledException || e is CancellationException || cancelRequested.get()
-            val latest = c.transcriptions.get(job.id) ?: job
-            save(latest.copy(
-                status = if (cancelled) JobStatus.CANCELLED else JobStatus.FAILED,
-                error = if (cancelled) "Cancelled. Completed parts are kept; tap Resume to continue." else (e.message ?: e.javaClass.simpleName),
-            ))
+            // also when the service was ended in the meantime
+            withContext(NonCancellable) { save((c.transcriptions.get(job.id) ?: job).copy(
+                status = if (paused) JobStatus.INTERRUPTED else if (cancelled) JobStatus.CANCELLED else JobStatus.FAILED,
+                error = if (paused) TranscriptionRepository.PAUSED else if (cancelled) "Cancelled. Completed parts are kept; tap Resume to continue." else (e.message ?: e.javaClass.simpleName),
+            )) }
             if (e is CancellationException && !cancelRequested.get()) throw e  // service scope cancelled
         } finally {
             transcriber = null
@@ -249,7 +257,7 @@ class TranscriptionRunner(private val c: AppContainer) {
             // apply high-confidence corrections (only when enabled); keep the original text
             val bySegment = r.suggestions.groupBy { it.segmentIndex }
             val rows = r.segments.mapIndexed { i, seg ->
-                val auto = if (s.autoApplyCorrections) bySegment[i].orEmpty().filter { it.confidence >= s.autoApplyThreshold } else emptyList()
+                val auto = if (s.autoApplyCorrections) CorrectionEngine.certain(bySegment[i].orEmpty(), s.autoApplyThreshold) else emptyList()
                 SegmentEntity(transcriptionId = job.id, position = pos++, startMs = seg.startMs, endMs = seg.endMs,
                     originalText = if (s.preserveOriginal) seg.text.trim() else null,
                     text = pipeline.process(CorrectionEngine.apply(seg.text, auto).trim(), r.detectedLanguage ?: job.languageDetected),
@@ -258,7 +266,7 @@ class TranscriptionRunner(private val c: AppContainer) {
             val ids = segDao.insertAll(rows)
             val sugg = r.suggestions.mapNotNull { sg ->
                 val segId = ids.getOrNull(sg.segmentIndex) ?: return@mapNotNull null
-                val autoApplied = s.autoApplyCorrections && sg.confidence >= s.autoApplyThreshold
+                val autoApplied = s.autoApplyCorrections && (sg.confidence >= s.autoApplyThreshold || sg.clear)
                 val lead = r.segments[sg.segmentIndex].text.length - r.segments[sg.segmentIndex].text.trimStart().length
                 SuggestionEntity(transcriptionId = job.id, segmentId = segId, startOffset = (sg.start - lead).coerceAtLeast(0),
                     endOffset = (sg.end - lead).coerceAtLeast(0), original = sg.original, replacement = sg.replacement,
@@ -294,7 +302,7 @@ class TranscriptionRunner(private val c: AppContainer) {
         if (s.vocabularyBoost.strength > 0f && caps.decoderBoost) parts.add("decoder keyword boost: ${s.vocabularyBoost.label.lowercase()}")
         if (s.vocabularyPrompt && caps.vocabularyList) parts.add("model vocabulary list")
         if (!caps.prompt && !caps.vocabularyList) parts.add("(this model accepts no vocabulary hints)")
-        if (s.suggestCorrections) parts.add("local text post-processing suggestions" + if (s.autoApplyCorrections) " (listed spellings auto-applied)" else "")
+        if (s.suggestCorrections) parts.add("local text post-processing suggestions" + if (s.autoApplyCorrections) " (listed spellings and clear misspellings auto-applied)" else "")
         append(if (parts.isEmpty()) "Vocabulary assistance is turned off." else "Used: " + parts.joinToString("; ") + ".")
         append(" None of these change what the acoustic model hears.")
     }

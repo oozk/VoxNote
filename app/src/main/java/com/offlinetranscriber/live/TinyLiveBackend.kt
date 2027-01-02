@@ -41,8 +41,8 @@ class TinyLiveBackend(
 }
 
 object TinyBoost {
-    /** TinyASR biases its search towards at most this many phrases. */
-    const val MAX_PHRASES = 64
+    /** TinyASR listens for at most this many phrases (MAX_EXPLICIT in context.rs). Speed and accuracy were the same as with 64, see docs/TESTING.md. */
+    const val MAX_PHRASES = 500
 
     /** The app's boost levels (1.5 / 3 / 5, made for Whisper) on TinyASR's scale, where about 1.3 is the default. */
     fun score(strength: Float): Float = when {
@@ -52,6 +52,8 @@ object TinyBoost {
         else -> 3f
     }
 
+    fun tidy(phrase: String) = phrase.replace('\n', ' ').trim()
+
     fun phrases(terms: List<String>, score: Float): String? =
-        if (score <= 0f) null else terms.take(MAX_PHRASES).map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { null }
+        if (score <= 0f) null else terms.take(MAX_PHRASES).map(::tidy).filter { it.isNotEmpty() }.joinToString("\n").ifEmpty { null }
 }

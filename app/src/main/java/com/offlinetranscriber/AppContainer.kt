@@ -32,7 +32,10 @@ class AppContainer(val context: Context) {
     val transcriptions = TranscriptionRepository(db, storage)
     val runner = TranscriptionRunner(this)
     val voices = VoiceRepository(db.voices())
+    val backup = com.offlinetranscriber.data.Backup(vocabulary, voices, settings)
     val live = LiveController(this)
+    /** The app is on screen, so a message there is enough. */
+    @Volatile var onScreen = false
 
     private val processStartMs = System.currentTimeMillis()
 

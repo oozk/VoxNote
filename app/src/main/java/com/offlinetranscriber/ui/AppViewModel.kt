@@ -53,6 +53,11 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Goes on with a long audio file that Android interrupted after hours in the background. */
+    fun resumePaused() {
+        viewModelScope.launch { if (container.transcriptions.resumePaused() > 0) com.offlinetranscriber.transcription.TranscriptionService.start(container.context) }
+    }
+
     fun applyRetention() {
         viewModelScope.launch {
             val days = container.settings.current().keepLiveDays

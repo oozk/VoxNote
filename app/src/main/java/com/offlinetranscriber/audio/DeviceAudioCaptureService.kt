@@ -96,7 +96,7 @@ class DeviceAudioCaptureService : LifecycleService() {
         running = true
         lifecycleScope.launch {
             val ok = runCatching { live.begin(LiveSource.DEVICE_AUDIO) }.onFailure { live.problem.value = it.message }.getOrDefault(false)
-            if (ok) Thread({ loop(record) }, "device-audio").start()
+            if (ok && live.attach { running = false }) Thread({ loop(record) }, "device-audio").start()
             else { running = false; record.release(); p.stop(); close() }
         }
     }

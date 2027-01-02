@@ -45,7 +45,8 @@ keyPassword=...
 ./gradlew :app:assembleRelease
 ```
 Output: `app/build/outputs/apk/release/app-release.apk`. Without `keystore.properties`, the
-release build is signed with the debug key.
+release build is signed with the debug key. The release build is not shrunk, so it runs the same code as the
+tests, and it is not debuggable. Give people this one. An update only installs over an app signed with the same key.
 
 ### Install
 ```bash

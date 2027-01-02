@@ -62,9 +62,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.offlinetranscriber.data.Backup
 import com.offlinetranscriber.data.DuplicateKeywordException
 import com.offlinetranscriber.data.KeywordEntity
 import com.offlinetranscriber.vocab.BuiltInCategories
+import com.offlinetranscriber.vocab.CommonWords
 import com.offlinetranscriber.vocab.ImportAction
 import com.offlinetranscriber.vocab.ImportPreview
 import com.offlinetranscriber.vocab.KeywordExport
@@ -95,6 +98,8 @@ fun VocabularyScreen() {
     var tab by rememberSaveable { mutableStateOf(0) }
 
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
+    val active by c.live.active.collectAsStateWithLifecycle()
+    val some = total > active.ids.size && active.ids.isNotEmpty()
     val visible = keywords.filter { filter == null || it.category == filter }
 
     Column(Modifier.fillMaxSize()) {
@@ -105,8 +110,8 @@ fun VocabularyScreen() {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Paste many keywords") }, onClick = { menu = false; app.go("vocabulary/bulk") })
-                DropdownMenuItem(text = { Text("Import a word list") }, onClick = { menu = false; app.go("vocabulary/bulk?pick=true") })
-                DropdownMenuItem(text = { Text("Export the word list") }, enabled = total > 0, onClick = { menu = false; exporting = true })
+                DropdownMenuItem(text = { Text("Import a word list or backup") }, onClick = { menu = false; app.go("vocabulary/bulk?pick=true") })
+                DropdownMenuItem(text = { Text("Export or back up") }, onClick = { menu = false; exporting = true })
                 DropdownMenuItem(text = { Text("Manage categories") }, onClick = { menu = false; manageCategories = true })
                 if (visible.isNotEmpty()) DropdownMenuItem(text = { Text("Select all shown") }, onClick = { menu = false; selection = visible.map { it.id }.toSet() })
             }
@@ -126,10 +131,12 @@ fun VocabularyScreen() {
                     BigButton("Paste many at once", Icons.Filled.ContentPaste, { app.go("vocabulary/bulk") }, secondary = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BigButton("Import", Icons.Filled.FileOpen, { app.go("vocabulary/bulk?pick=true") }, Modifier.weight(1f), secondary = true)
-                        BigButton("Export", Icons.Filled.IosShare, { exporting = true }, Modifier.weight(1f), enabled = total > 0, secondary = true)
+                        BigButton("Export", Icons.Filled.IosShare, { exporting = true }, Modifier.weight(1f), secondary = true)
                     }
                     if (total == 0) InfoBanner("Add names, companies, products, acronyms and technical words that you want spelled correctly. " +
                         "They help the transcriber spell them right, and the app will suggest corrections when it gets them wrong.")
+                    if (some) InfoBanner("The recogniser listens for ${active.ids.size} of your $total keywords now, marked \"Listening for it\". The others correct the text after it is written. " +
+                        "Keywords with a star and those heard in this conversation go first.")
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                         leadingIcon = { Icon(Icons.Filled.Search, null) }, placeholder = { Text("Search $total keywords") })
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,13 +165,14 @@ fun VocabularyScreen() {
                         if (selection.isNotEmpty()) Checkbox(selected, { selection = if (selected) selection - k.id else selection + k.id })
                         Column(Modifier.weight(1f)) {
                             Text(k.phrase, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            if (some && k.id in active.ids) Text("Listening for it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             val alts = k.alternativeList
                             if (alts.isNotEmpty()) Text("Also: " + alts.joinToString(", "), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { scope.launch { c.vocabulary.setPriority(k, !k.priority) } }) {
                             Icon(if (k.priority) Icons.Filled.Star else Icons.Filled.StarBorder,
-                                if (k.priority) "Important (always used)" else "Mark as important",
+                                if (k.priority) "Important (goes first)" else "Mark as important",
                                 tint = if (k.priority) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -181,6 +189,13 @@ fun VocabularyScreen() {
         onDismiss = { confirmDelete = false }, destructive = true)
     if (exporting) ExportVocabularyDialog(total) { exporting = false }
     if (manageCategories) CategoryManager { manageCategories = false }
+}
+
+/** A listed wrong spelling that is a word of its own would change what people really said. */
+internal fun ordinaryWarning(phrase: String, alternatives: List<String>): String? {
+    val risky = alternatives.map { it.trim() }.filter { it.isNotEmpty() && !it.equals(phrase.trim(), true) }.mapNotNull { a -> CommonWords.ordinaryIn(a).takeIf { it.isNotEmpty() }?.let { a to it } }
+    if (risky.isEmpty()) return null
+    return risky.joinToString(" ") { (a, l) -> "\"$a\" is an ordinary word in ${l.joinToString(" and ")}." } + " Every time somebody says it, it becomes \"${phrase.trim()}\". Leave it out unless you want that."
 }
 
 /** The simple "add / edit keyword" form. */
@@ -233,6 +248,8 @@ fun KeywordEditor(existing: KeywordEntity?, onDismiss: () -> Unit) {
                     label = { Text("Alternative spellings (optional)") },
                     placeholder = { Text("One per line, e.g.\nThermofisher\nThermo fisher") },
                     supportingText = { Text("Ways the transcriber might write it wrongly. These are corrected to the keyword.") })
+                val ordinary = remember(phrase, alternatives) { ordinaryWarning(phrase, alternatives.lines()) }
+                ordinary?.let { InfoBanner(it, warning = true) }
                 Chooser("Category", categories.map { it.name } + "＋ New category…", category, { it }, {
                     if (it.startsWith("＋")) newCategory = true else category = it
                 })
@@ -240,7 +257,7 @@ fun KeywordEditor(existing: KeywordEntity?, onDismiss: () -> Unit) {
                     placeholder = { Text("e.g. sounds like \"SHE-mad-zoo\"") }, singleLine = true,
                     supportingText = { Text("A reminder for you; it is not used by the speech model.") })
                 OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes (optional)") })
-                LabeledSwitch("Important", "Always include this word when transcribing, even with a very large vocabulary.", priority, { priority = it })
+                LabeledSwitch("Important", "The recogniser can listen for ${com.offlinetranscriber.live.TinyBoost.MAX_PHRASES} keywords at a time. Important ones go first; the others still correct the text.", priority, { priority = it })
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -304,6 +321,7 @@ fun BulkAddScreen(pickFile: Boolean = false) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<ImportPreview?>(null) }
     var working by remember { mutableStateOf(false) }
+    var backup by remember { mutableStateOf<Backup.Content?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -313,7 +331,8 @@ fun BulkAddScreen(pickFile: Boolean = false) {
                     require(!(bytes.size > 3 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte())) { "this is an Excel or Word file. Save it as CSV or TXT first." }
                     decodeText(bytes)
                 }
-            }.onSuccess {
+            }.mapCatching { it to if (Backup.isBackup(it)) Backup.read(it) else null }.onSuccess { (it, whole) ->
+                if (whole != null) { backup = whole; return@onSuccess }
                 text = it; fileName = c.storage.displayName(uri)
                 preview = c.vocabulary.preview(withContext(Dispatchers.Default) { KeywordImport.parseAuto(it, fileName) })
             }
@@ -321,7 +340,7 @@ fun BulkAddScreen(pickFile: Boolean = false) {
         }
     }
 
-    fun pick() = picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
+    fun pick() = picker.launch(arrayOf("text/*", "application/json", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
     var picked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (pickFile && !picked) { picked = true; pick() } }
 
@@ -342,7 +361,7 @@ fun BulkAddScreen(pickFile: Boolean = false) {
             OutlinedTextField(text, { text = it; preview = null; if (it.isEmpty()) fileName = null }, Modifier.fillMaxWidth().heightIn(min = 220.dp),
                 placeholder = { Text("Thermo Fisher\nMass Spectrometry\nChromatography\nHPLC\nGC-MS\nAgilent Technologies") },
                 label = { Text(fileName?.let { "From file: $it" } ?: "Keywords") })
-            BigButton("Import a TXT or CSV file", Icons.Filled.FileOpen, { pick() }, secondary = true)
+            BigButton("Import a word list or a VoxNote backup", Icons.Filled.FileOpen, { pick() }, secondary = true)
             Chooser("Category for new keywords", listOf<String?>(null) + categories.map { it.name }, category,
                 { it ?: "Choose automatically (acronyms, companies, otherwise Custom)" }, { category = it })
             Text("Optional extras on a line: Keyword | alternative; alternative | Category. CSV columns: keyword, alternatives, category, pronunciation, notes, important. " +
@@ -357,6 +376,8 @@ fun BulkAddScreen(pickFile: Boolean = false) {
                     if (p.toMerge > 0) Text("${p.toMerge} existing keywords get new alternative spellings")
                     if (p.duplicates > 0) Text("${p.duplicates} duplicates will be skipped")
                     if (p.invalid > 0) Text("${p.invalid} empty or invalid lines will be skipped")
+                    val risky = remember(p) { p.items.filter { it.action == ImportAction.ADD || it.action == ImportAction.MERGE_ALTERNATIVES }.mapNotNull { ordinaryWarning(it.keyword.phrase, it.keyword.alternatives) } }
+                    if (risky.isNotEmpty()) InfoBanner(risky.take(3).joinToString("\n") + if (risky.size > 3) "\nAnd ${risky.size - 3} more like this." else "", warning = true)
                     p.items.filter { it.action != ImportAction.ADD }.take(8).forEach {
                         Text("• ${it.keyword.phrase}: ${it.reason}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -377,19 +398,31 @@ fun BulkAddScreen(pickFile: Boolean = false) {
             }
         }
     }
+    backup?.let { b ->
+        ConfirmDialog("Restore this backup?", "It holds $b. Only what is missing here is added; nothing you have is changed or deleted.", "Restore", onConfirm = {
+            app.appVm.viewModelScope.launch {
+                runCatching { c.backup.restore(b) }.onSuccess { app.snackbar.showSnackbar("$it") }.onFailure { app.snackbar.showSnackbar("Could not restore: ${it.message}") }
+            }
+            app.nav.popBackStack()
+        }, onDismiss = { backup = null })
+    }
 }
 
-/** Saves the word list as a file or hands it to another app. Importing the file brings everything back. */
+/** Saves the word list, or everything the app was taught, as a file or hands it to another app. Importing the file brings everything back. */
 @Composable
 private fun ExportVocabularyDialog(total: Int, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val c = app.appVm.container
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var csv by remember { mutableStateOf(true) }
-    val mime = if (csv) "text/csv" else "text/plain"
-    val name = "VoxNote words " + java.time.LocalDate.now() + if (csv) ".csv" else ".txt"
+    var kind by remember { mutableStateOf("json") }
+    var withVoices by remember { mutableStateOf(true) }
+    val voices by c.voices.all.collectAsStateWithLifecycle(emptyList())
+    val csv = kind == "csv"
+    val mime = when (kind) { "json" -> "application/json"; "csv" -> "text/csv"; else -> "text/plain" }
+    val name = (if (kind == "json") "VoxNote backup " else "VoxNote words ") + java.time.LocalDate.now() + "." + kind
     suspend fun bytes(): ByteArray {
+        if (kind == "json") return c.backup.write(withVoices).toByteArray()
         val rows = c.vocabulary.exportRows()
         // the byte-order mark makes Excel read ş, ğ and é correctly; import skips it
         return (if (csv) "\uFEFF" + KeywordExport.toCsv(rows) else KeywordExport.toTxt(rows)).toByteArray()
@@ -397,19 +430,20 @@ private fun ExportVocabularyDialog(total: Int, onDismiss: () -> Unit) {
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri: Uri? ->
         if (uri != null) scope.launch {
             runCatching { val b = bytes(); withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(b) } } }
-                .onSuccess { app.snackbar.showSnackbar("Saved $total words") }.onFailure { app.snackbar.showSnackbar("Export failed: ${it.message}") }
+                .onSuccess { app.snackbar.showSnackbar(if (kind == "json") "Backup saved" else "Saved $total words") }.onFailure { app.snackbar.showSnackbar("Export failed: ${it.message}") }
             onDismiss()
         }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Export $total words") },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Export or back up") },
         text = {
             Column {
-                listOf(true to "Table for Excel or Google Sheets (.csv)", false to "Plain list (.txt)").forEach { (v, label) ->
-                    Row(Modifier.fillMaxWidth().clickable { csv = v }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(csv == v, { csv = v }); Text(label)
+                listOf("json" to "Full backup: keywords, replacements and names", "csv" to "Table for Excel or Google Sheets (.csv)", "txt" to "Plain list (.txt)").forEach { (v, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { kind = v }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(kind == v, { kind = v }); Text(label)
                     }
                 }
-                Text("Use .csv as a backup: it keeps every detail of your keywords. Replacements are not included.", style = MaterialTheme.typography.bodySmall)
+                if (kind == "json" && voices.isNotEmpty()) LabeledSwitch("Include ${voices.size} named voices", "A description of each voice, not sound. Leave it out when you give the file to somebody else.", withVoices, { withVoices = it })
+                Text(if (kind == "json") "To restore it, use Import on this screen." else "Replacements and voices are not included.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

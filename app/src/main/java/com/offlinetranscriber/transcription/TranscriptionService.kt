@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground service that keeps long transcriptions running when the app is in the
@@ -94,11 +95,22 @@ class TranscriptionService : LifecycleService() {
         }
     }
 
+    /** Android 15 allows this kind of work six hours a day in the background, then the service must end within seconds. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        container.runner.pause()
+        lifecycleScope.launch {
+            withTimeoutOrNull(2_000) { worker?.join() }
+            ServiceCompat.stopForeground(this@TranscriptionService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
     private suspend fun notifyFinished() {
         val last = container.transcriptions.history.firstOrNull()?.maxByOrNull { it.updatedAt } ?: return
         val text = when (last.status) {
             com.offlinetranscriber.data.JobStatus.COMPLETED -> "Transcription finished"
             com.offlinetranscriber.data.JobStatus.CANCELLED -> "Transcription cancelled"
+            com.offlinetranscriber.data.JobStatus.INTERRUPTED -> "Paused by Android. Open VoxNote to go on"
             else -> "Transcription stopped: ${last.error ?: last.status}"
         }
         val open = PendingIntent.getActivity(this, 3,

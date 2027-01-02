@@ -126,4 +126,24 @@ class TranscriptionRepositoryTest {
         assertFalse(File(path).exists())
         assertTrue(repo.segmentsOf(tid).isEmpty())
     }
+
+    @Test fun editsSurviveWhileListeningGoesOn() = runBlocking {
+        fun p(s: String, at: Long, speaker: Int? = null) = com.offlinetranscriber.live.LiveParagraph(at, at + 1000, "en", s, s, speaker = speaker)
+        val id = repo.saveLive(null, "Live", listOf(p("first part", 0), p("we use the wrong word", 1000)), emptyList())
+        repo.editSegment(repo.segmentsOf(id)[1].id, "We use the RIGHT word")
+        repo.saveLive(id, "Live", listOf(p("first part", 0), p("we use the wrong word every day", 1000), p("and more", 9000)), emptyList(), polish = { t, _ -> t.uppercase() })
+        assertEquals(listOf("first part", "We use the RIGHT word", "EVERY DAY", "and more"), repo.segmentsOf(id).map { it.text })
+        // the original can still be brought back, and that too is the user's choice
+        repo.restoreOriginal(repo.segmentsOf(id)[1].id)
+        repo.saveLive(id, "Live", listOf(p("first part", 0), p("we use the wrong word every day now", 1000), p("and more", 9000)), emptyList())
+        assertEquals("first part we use the wrong word every day now and more", repo.segmentsOf(id).joinToString(" ") { it.text })
+    }
+
+    @Test fun aJobThatAndroidPausedGoesOnWhenTheAppOpens() = runBlocking {
+        db.transcriptions().update(repo.get(tid)!!.copy(status = JobStatus.INTERRUPTED, error = TranscriptionRepository.PAUSED, chunkPlan = "0-10,10-20", nextChunk = 1))
+        assertEquals(1, repo.resumePaused())
+        assertEquals(JobStatus.QUEUED, repo.get(tid)!!.status)
+        assertEquals(1, repo.get(tid)!!.nextChunk)
+        assertEquals(0, repo.resumePaused())
+    }
 }

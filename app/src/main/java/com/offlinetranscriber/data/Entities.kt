@@ -23,6 +23,7 @@ data class KeywordEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val alternativeList: List<String> get() = alternatives.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    fun toTerm() = com.offlinetranscriber.vocab.VocabTerm(id, phrase, alternativeList, category, pronunciation, priority, hitCount)
 }
 
 @Entity(tableName = "categories")
@@ -136,6 +137,8 @@ data class SegmentEntity(
     val confidence: Float? = null,
     /** 1-based speaker number (null = no speaker labels). */
     val speaker: Int? = null,
+    /** The user changed [text], so the app never writes over it. */
+    @ColumnInfo(defaultValue = "0") val edited: Boolean = false,
 )
 
 object SuggestionStatus {

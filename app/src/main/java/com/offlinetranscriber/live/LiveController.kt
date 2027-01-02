@@ -14,7 +14,6 @@ import com.offlinetranscriber.data.PerformanceMode
 import com.offlinetranscriber.export.ExportDocument
 import com.offlinetranscriber.export.ExportSegment
 import com.offlinetranscriber.vocab.CorrectionEngine
-import com.offlinetranscriber.vocab.PromptBuilder
 import com.offlinetranscriber.vocab.TextPipeline
 import com.offlinetranscriber.vocab.VocabTerm
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +70,17 @@ class LiveController(private val c: AppContainer) {
     val sound = MutableStateFlow<String?>(null)
     private var sounds: SoundLabels? = null
 
+    /** Why no sound comes in although the app listens, such as a phone call; null when all is well. */
+    private val _silenced = MutableStateFlow<String?>(null)
+    val silenced: StateFlow<String?> = _silenced.asStateFlow()
+    private var silencedAt = 0L
+
+    /** Entries of My Vocabulary that the recogniser listens for now; the others only correct the text. */
+    private val _active = MutableStateFlow(ActiveTerms.NONE)
+    val active: StateFlow<ActiveTerms> = _active.asStateFlow()
+    /** Entries heard in the conversation on screen. */
+    private val heard = MutableStateFlow<Set<Long>>(emptySet())
+
     /** True while the phone itself is speaking, so that a reply read aloud is not written down again. */
     @Volatile var deaf = false
 
@@ -82,7 +92,19 @@ class LiveController(private val c: AppContainer) {
     private var savedId: Long? = null
     private var title = ""
     @Volatile private var terms: List<VocabTerm> = emptyList()
-    private var saver: Job? = null
+    private var keeper: Job? = null
+    // closes the microphone; every way of ending goes through it
+    private val captureLock = Any()
+    private var closeCapture: (() -> Unit)? = null
+    private var accepting = false
+    /** When something was said or typed last. */
+    @Volatile private var lastWords = 0L
+    private var lastSeen: Any? = null
+    /** The app stopped by itself because nobody spoke. */
+    private var quietStop = false
+    private var saved: Any? = null
+    internal var clock: () -> Long = System::currentTimeMillis
+    internal var tickMs = 5_000L
     private var vocabularyWatcher: Job? = null
     private var nameWatcher: Job? = null
     private var endedAt = 0L
@@ -92,6 +114,10 @@ class LiveController(private val c: AppContainer) {
 
     init {
         scope.launch { c.voices.all.collect { voices.setKnown(it); current.value?.speakersChanged() } }
+        scope.launch {
+            combine(c.vocabulary.all.map { l -> l.map { it.toTerm() } }.distinctUntilChanged(), c.settings.settings.map { it.alertNames to it.myLanguages }.distinctUntilChanged(), heard) { t, (names, _), h -> Triple(t, names, h) }
+                .collectLatest { (t, names, h) -> _active.value = ActiveTerms.choose(t, names, h, c.myLanguages()) }
+        }
         // a text deleted in History also leaves the live screen; listening goes on with an empty one
         scope.launch {
             c.transcriptions.history.collect { mutex.withLock { if (savedId != null) dropIfDeleted() } }
@@ -107,7 +133,10 @@ class LiveController(private val c: AppContainer) {
         problem.value = null
         val s = c.settings.current()
         dropIfDeleted()
-        if (opened && System.currentTimeMillis() - endedAt > NEW_AFTER_MS) reset()
+        if (opened && clock() - endedAt > NEW_AFTER_MS) reset()
+        // nobody spoke for so long that the app stopped by itself: what comes now is another conversation
+        else if (opened && quietStop) reset()
+        quietStop = false
         if (title.isEmpty() || current.value == null) title = newTitle(source)
         terms = loadTerms()
         voices.setKnown(c.voices.list())
@@ -116,23 +145,34 @@ class LiveController(private val c: AppContainer) {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         } else null
         val (language, candidates) = languageFor(s)
-        val backend = TinyLiveBackend(c.tiny, phrases(terms, s), TinyBoost.score(s.vocabularyBoost.strength), lowCpu = s.performanceMode != PerformanceMode.MAXIMUM)   // half the CPU, same accuracy on FLEURS clips
+        val backend = TinyLiveBackend(c.tiny, choose(terms, s).phrases, TinyBoost.score(s.vocabularyBoost.strength), lowCpu = s.performanceMode != PerformanceMode.MAXIMUM)   // half the CPU, same accuracy on FLEURS clips
         val t = LiveTranscriber(backend, language, candidates, polisher(s, terms), current.value?.text?.value?.paragraphs.orEmpty(), speakers, voices)
         current.value = t
         t.start()
+        synchronized(captureLock) { accepting = true; closeCapture = null }
+        lastWords = clock()
+        lastSeen = null
+        _silenced.value = null
         _source.value = source
         // words added or changed while listening count from the next sentence on
         vocabularyWatcher = scope.launch {
-            combine(c.vocabulary.all.map { l -> l.map { listOf(it.phrase, it.alternatives, it.priority) } }, c.vocabulary.replacements,
-                c.settings.settings.map { it.alertNames }) { k, r, n -> Triple(k, r, n) }
+            launch { active.collect { backend.setPhrases(it.phrases) } }
+            combine(c.vocabulary.all.map { l -> l.map { listOf(it.phrase, it.alternatives) } }, c.vocabulary.replacements) { k, r -> k to r }
                 .distinctUntilChanged().drop(1).collect {
                     val fresh = loadTerms()
-                    backend.setPhrases(phrases(fresh, c.settings.current()))
                     t.polish = polisher(s, fresh)
                     terms = fresh
                 }
         }
-        saver = if (s.saveLiveText) scope.launch { while (isActive) { delay(SAVE_EVERY_MS); mutex.withLock { save(t) } } } else null
+        keeper = scope.launch {
+            var n = 0
+            while (isActive) {
+                delay(tickMs)
+                noteHeard(t)
+                if (++n % 2 == 0 && s.saveLiveText) mutex.withLock { if (current.value === t) save(t) }
+                if (quietTooLong(t)) break
+            }
+        }
         nameWatcher = scope.launch {
             c.settings.settings.map { it.alertNames }.distinctUntilChanged().collectLatest { names ->
                 val alert = NameAlert(names)
@@ -142,6 +182,63 @@ class LiveController(private val c: AppContainer) {
         sound.value = null
         sounds = if (s.soundLabels) runCatching { SoundLabels(c.context.assets) { sound.value = it } }.getOrNull() else null
         true
+    }
+
+    /**
+     * Hands over the way to close the microphone. Returns false when listening has ended already; the caller
+     * then closes it. So no microphone stays open after any kind of stop.
+     */
+    fun attach(close: () -> Unit): Boolean = synchronized(captureLock) { if (accepting) closeCapture = close; accepting }
+
+    private fun closeMicrophone() {
+        val close = synchronized(captureLock) { accepting = false; closeCapture.also { closeCapture = null } }
+        runCatching { close?.invoke() }
+    }
+
+    /** The microphone gives no sound because of [why]; null = it works again. */
+    fun silenced(why: String?) {
+        val before = _silenced.value
+        if (why == before || why != null && _source.value == null) return
+        _silenced.value = why
+        if (before == null) silencedAt = clock()
+        if (why == null) {
+            val ms = clock() - silencedAt
+            lastWords = maxOf(lastWords, clock())
+            if (ms >= GAP_MS) current.value?.gap("[No sound for ${span(ms)}: the microphone was used by another app or switched off]")
+        }
+    }
+
+    private fun span(ms: Long) = if (ms < 90_000) "${ms / 1000} seconds" else "${(ms + 30_000) / 60_000} minutes"
+
+    private suspend fun noteHeard(t: LiveTranscriber) {
+        val text = t.text.value
+        val now = text.paragraphs.size to (text.paragraphs.lastOrNull()?.raw to text.partial)
+        if (now == lastSeen) return
+        if (lastSeen != null || !text.isEmpty) lastWords = clock()
+        lastSeen = now
+        val engine = CorrectionEngine(terms)
+        if (engine.isEmpty) return
+        // the last parts are enough, this runs every few seconds
+        val ids = text.paragraphs.takeLast(4).filter { !it.typed && !it.gap }.flatMap { p -> engine.analyze(0, p.text, p.language).let { (s, known) -> known + s.map { it.termId } } }
+        heard.value = heard.value + ids
+    }
+
+    /** Stops or starts a new conversation when nobody has spoken for a long time. Returns true when it stops. */
+    private suspend fun quietTooLong(t: LiveTranscriber): Boolean {
+        // during a phone call nothing can be heard, and listening goes on after it
+        if (_silenced.value == MIC_TAKEN) return false
+        val limit = c.settings.current().stopAfterMinutes
+        val quiet = clock() - lastWords
+        if (limit > 0 && quiet >= limit * 60_000L) {
+            scope.launch { end(t, "VoxNote stopped listening because nobody spoke for $limit minutes.") }
+            return true
+        }
+        if (limit == 0 && quiet >= NEW_AFTER_MS && t.text.value.paragraphs.isNotEmpty() && c.settings.current().saveLiveText) {
+            clear()
+            lastWords = clock()
+            problem.value = "Nobody spoke for half an hour, so a new conversation has started. The earlier text is in History."
+        }
+        return false
     }
 
     fun feed(samples: FloatArray) {
@@ -155,10 +252,15 @@ class LiveController(private val c: AppContainer) {
     }
 
     /** Stops listening, waits for the last words and saves the text. Safe to call twice. */
-    suspend fun end() = mutex.withLock {
+    suspend fun end() = end(null, null)
+
+    /** [only]: does nothing when another session has started in the meantime. [why]: nobody asked for this stop. */
+    private suspend fun end(only: LiveTranscriber?, why: String?) = mutex.withLock {
         val t = current.value
-        if (_source.value == null || t == null) return@withLock
-        saver?.cancel()
+        if (_source.value == null || t == null || only != null && only !== t) return@withLock
+        silenced(null)
+        closeMicrophone()
+        keeper?.cancel()
         vocabularyWatcher?.cancel()
         nameWatcher?.cancel()
         sounds?.close()
@@ -170,13 +272,14 @@ class LiveController(private val c: AppContainer) {
         dropIfDeleted()
         if (c.settings.current().saveLiveText) save(t)
         val engine = CorrectionEngine(terms)
-        if (!engine.isEmpty) c.vocabulary.recordHits(t.text.value.paragraphs.filter { !it.typed }.flatMap { engine.analyze(0, it.text).second }.toSet())
-        endedAt = System.currentTimeMillis()
+        if (!engine.isEmpty) c.vocabulary.recordHits(t.text.value.paragraphs.filter { !it.typed && !it.gap }.flatMap { engine.analyze(0, it.text, it.language).second }.toSet())
+        endedAt = clock()
+        if (why != null) { problem.value = why; quietStop = true }
         _source.value = null
     }
 
     private suspend fun loadTerms() = c.vocabulary.termsFor(emptyList())
-    private fun phrases(terms: List<VocabTerm>, s: AppSettings) = (s.alertNames + PromptBuilder.rank(terms, emptySet()).map { it.phrase }).distinct()
+    private suspend fun choose(terms: List<VocabTerm>, s: AppSettings) = ActiveTerms.choose(terms, s.alertNames, heard.value, c.myLanguages()).also { _active.value = it }
 
     /** The conversation on screen as a document to share, with any edits made in History. */
     suspend fun exportDocument(): ExportDocument = mutex.withLock {
@@ -190,9 +293,19 @@ class LiveController(private val c: AppContainer) {
 
     private suspend fun save(t: LiveTranscriber, unfinished: Boolean = false) {
         val p = t.text.value.let { if (unfinished) it.withPartial() else it.paragraphs }
-        if (p.isNotEmpty()) runCatching { savedId = c.transcriptions.saveLive(savedId, title, p, terms, voices.names(), savedSpeakers); savedSpeakers = p.map { it.speaker } }
+        val names = shownNames()
+        val now = listOf(p, names, terms.size)
+        if (savedId != null && now == saved) return   // nothing new was said: leave the storage alone
+        if (p.isNotEmpty()) runCatching {
+            savedId = c.transcriptions.saveLive(savedId, title, p, terms, names, savedSpeakers, _active.value.ids.size, t.polish)
+            savedSpeakers = p.map { it.speaker }
+            saved = now
+        }
             .onFailure { problem.value = "The text could not be saved: ${it.message}" }
     }
+
+    /** Names with a question mark where the voice is only likely that person's. */
+    private fun shownNames(): Map<Int, String> { val d = voices.doubtful(); return voices.names().mapValues { (id, n) -> if (id in d) "$n?" else n } }
 
     /** Clears the screen for a new conversation, also while listening. The saved text stays in History. */
     suspend fun clear() = mutex.withLock {
@@ -214,7 +327,7 @@ class LiveController(private val c: AppContainer) {
         // never started: it only holds the text until listening goes on
         val t = LiveTranscriber(NoBackend, language, listOf(language), initial = before + LiveParagraph(at, at, language, s, s, typed = true), voices = voices)
         current.value = t
-        endedAt = System.currentTimeMillis()
+        endedAt = clock()
         if (c.settings.current().saveLiveText) save(t)
     }
 
@@ -263,10 +376,10 @@ class LiveController(private val c: AppContainer) {
     private fun restart() {
         val source = _source.value
         if (source == null) reset()
-        else { current.value?.clear(); savedId = null; savedSpeakers = emptyList(); title = newTitle(source) }
+        else { current.value?.clear(); savedId = null; savedSpeakers = emptyList(); saved = null; heard.value = emptySet(); title = newTitle(source) }
     }
 
-    private fun reset() { current.value = null; savedId = null; savedSpeakers = emptyList(); title = ""; voices.clear() }
+    private fun reset() { current.value = null; savedId = null; savedSpeakers = emptyList(); saved = null; heard.value = emptySet(); title = ""; voices.clear() }
 
     private fun newTitle(source: LiveSource) = (if (source == LiveSource.MICROPHONE) "Live " else "Phone audio ") +
         java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
@@ -303,16 +416,19 @@ class LiveController(private val c: AppContainer) {
 
     companion object {
         private const val VOICE_MODEL = "speakers/campplus.onnx"
-        private const val SAVE_EVERY_MS = 10_000L
+        /** Shorter silences of the microphone are not marked in the text. */
+        private const val GAP_MS = 5_000L
+        const val MIC_TAKEN = "A call or another app is using the microphone, so VoxNote hears nothing. It goes on by itself when the microphone is free."
+        const val MIC_MUTED = "The microphone gives no sound. Check that it is not blocked in Android's quick settings or switched off on the headset."
         /** Opening the app this long after the last words starts a new conversation. */
         private const val NEW_AFTER_MS = 30 * 60_000L
 
-        /** My Vocabulary on live text: listed spellings and capitals, exact replacements, then filler words. */
+        /** My Vocabulary on live text: listed spellings, capitals and clear misspellings, exact replacements, then filler words. */
         fun polisher(s: AppSettings, terms: List<VocabTerm>, replacer: com.offlinetranscriber.vocab.WordReplacer?): (String, String) -> String {
             val corrector = CorrectionEngine(terms).takeIf { !it.isEmpty && s.suggestCorrections && s.autoApplyCorrections }
             val pipeline = TextPipeline(replacer, s.removeFillers)
             return { text, language ->
-                val fixed = corrector?.let { e -> CorrectionEngine.apply(text, e.analyze(0, text).first.filter { it.confidence >= s.autoApplyThreshold }) } ?: text
+                val fixed = corrector?.let { e -> CorrectionEngine.apply(text, CorrectionEngine.certain(e.analyze(0, text, language).first, s.autoApplyThreshold)) } ?: text
                 pipeline.process(fixed, language)
             }
         }

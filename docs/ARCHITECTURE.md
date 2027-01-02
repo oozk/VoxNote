@@ -50,6 +50,22 @@ ignored. Only offline voices of the phone are used, because the voice belongs to
 **Sound labels.** `SoundLabels` runs YAMNet (LiteRT, 4 MB, 1 thread, background priority) on 0.975 s windows, twice a
 second. `SoundChoice` maps its 521 classes to 24 names, each with its own limit. Labels are shown, never saved.
 
+### My Vocabulary in live text
+TinyASR listens for up to 500 phrases (`MAX_EXPLICIT`, a local change of the vendored library). `ActiveTerms`
+chooses them when the list is longer: names to warn for, starred keywords, keywords heard in this conversation,
+keywords heard most before, then the newest. All keywords correct the text afterwards (see below), so the others
+still work. The screen My Vocabulary marks the active ones.
+
+### Every way of ending
+`LiveController.attach` takes the way to close the microphone. `end()` calls it first, so a stop, deleting all data,
+an error and ten minutes without speech (`stopAfterMinutes`) all close it. `MicCapture` notices when Android gives
+the app silence (a call, a muted microphone); the live screen and the notification say so and the text gets a mark.
+When listening ends without the user asking, a notification offers to listen again.
+
+### Saving next to the user's edits
+`LivePlan` decides how a save changes the rows in History. A row with `edited = 1` is never written over; words that
+were said after it in the same paragraph become a row of their own.
+
 ## Who is speaking in live text
 * `SpeakerTracker` gets the same audio as the recogniser and the times of its words. Every 0.75 s it takes 1.5 s of sound
   *in which words were recognised* and turns it into a voice print of 192 numbers with CAM++ (3D-Speaker, 28 MB, ONNX
@@ -127,13 +143,15 @@ TinyASR's term biasing is described under Live text. **None of these is acoustic
 3. **Local text post-processing (`CorrectionEngine`).** After each part, the text is compared
    with the vocabulary:
    * exact match of a listed alternative spelling (confidence 0.98)
-   * same letters with different capitals, spaces or hyphens (0.90; only 0.45 when the word is a
-     common English word such as "apple", so it is not shown)
+   * same letters with different capitals, spaces or hyphens (0.97; only 0.45 when the word is an
+     ordinary word in the spoken language such as "apple", so it is not shown)
    * similar spelling (Damerau–Levenshtein ≥ 0.85) or a sound-alike key; never above 0.94
    * guards: no fuzzy matching under 5 letters, no matching across punctuation, no turning one
      keyword into another, possessives kept, overlaps resolved by confidence
+   * a *clear misspelling* is applied like an exact match: no ordinary word in the spoken language
+     and no known name (`resources/words`), 6 letters or more, very close to one keyword only
    Suggestions are stored separately. The original transcript is kept (`originalText`). By default
-   only exact listed alternatives (≥ 0.95) are applied automatically, and each can be undone.
+   matches from 0.95 on and clear misspellings are applied automatically, and each can be undone.
    Everything else waits for Accept/Reject. Automatic corrections can be turned off.
 
 ## Silence and endpointing

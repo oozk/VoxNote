@@ -114,6 +114,8 @@ fun SettingsScreen() {
                 LabeledSwitch("Start listening when the app opens", null, st.listenOnOpen, { v -> set { it.copy(listenOnOpen = v) } })
                 LabeledSwitch("Keep listening in the background", "Goes on when you open another app or the screen is off. A notification with a Stop button stays visible.",
                     st.listenInBackground, { v -> set { it.copy(listenInBackground = v) } })
+                Chooser("Stop when nobody speaks for", listOf(5, 10, 30, 60, 0), st.stopAfterMinutes, { if (it == 0) "Never stop by itself" else "$it minutes" },
+                    { v -> set { it.copy(stopAfterMinutes = v) } })
                 val ctx = LocalContext.current
                 val mics = remember { Microphones.list(ctx) }
                 Chooser("Microphone", listOf("" to "Automatic") + mics, (listOf("" to "Automatic") + mics).firstOrNull { it.first == st.microphone } ?: (st.microphone to "Automatic (chosen one is not connected)"),
@@ -167,11 +169,11 @@ fun SettingsScreen() {
                 LabeledSwitch("Use vocabulary as context", "Shows your keywords to the decoder so it spells them correctly. This is a spelling hint, not acoustic biasing.",
                     st.vocabularyPrompt, { v -> set { it.copy(vocabularyPrompt = v) } })
                 Chooser("Keyword boost while decoding", BoostLevel.entries, st.vocabularyBoost, { it.label }, { b -> set { it.copy(vocabularyBoost = b) } })
-                Text("Makes the decoder more likely to finish a keyword it has started. High values may insert keywords that were not said.",
+                Text("Makes the recogniser more likely to write your keywords. Medium found more of them in tests without adding words; High sometimes wrote a keyword that was not said.",
                     style = MaterialTheme.typography.bodySmall)
                 LabeledSwitch("Suggest corrections", "After transcription, compare the text with your vocabulary and suggest fixes (local text post-processing).",
                     st.suggestCorrections, { v -> set { it.copy(suggestCorrections = v) } })
-                LabeledSwitch("Automatic corrections", "Automatically apply only exact matches of spellings you listed. Everything else waits for your approval.",
+                LabeledSwitch("Automatic corrections", "Applies the spellings you listed, the capitals of your keywords and clear misspellings of them. A word that also exists in the spoken language is left alone. In saved texts, doubtful cases wait for your approval.",
                     st.autoApplyCorrections, { v -> set { it.copy(autoApplyCorrections = v) } }, enabled = st.suggestCorrections)
                 LabeledSwitch("Preserve original transcription", "Keep the engine's original text so edits and corrections can be undone.",
                     st.preserveOriginal, { v -> set { it.copy(preserveOriginal = v) } })
@@ -205,6 +207,6 @@ fun SettingsScreen() {
         }
     }
     if (confirmWipe) ConfirmDialog("Delete all app data?",
-        "All transcripts, imported audio, models, keywords and settings will be permanently deleted from this device.", "Delete everything",
+        "Listening stops. All transcripts, imported audio, models, keywords, named voices and settings will be permanently deleted from this device.", "Delete everything",
         onConfirm = { scope.launch { c.deleteAllData(); app.snackbar.showSnackbar("All app data deleted") } }, onDismiss = { confirmWipe = false }, destructive = true)
 }

@@ -82,6 +82,20 @@ class SpeakersTest {
         assertEquals(1, got.last())
     }
 
+    @Test fun aLikelyNameHasAQuestionMarkUntilTheUserConfirmsIt() {
+        val a = direction()
+        // about 0.64 alike: likely, not sure
+        val other = direction().let { o -> val along = dot(o, a); FloatArray(a.size) { o[it] - along * a[it] }.unit() }
+        val anna = KnownVoice(7, "Anna", listOf(FloatArray(a.size) { 0.64f * a[it] + 0.768f * other[it] }.unit()))
+        val v = Voices(listOf(anna))
+        repeat(8) { v.add(it.toDouble(), a, a) { } }
+        assertEquals(mapOf(1 to "Anna"), v.names())
+        assertEquals(setOf(1), v.doubtful())
+        assertEquals("Anna?", LiveText(names = v.names(), doubtful = v.doubtful()).nameOf(1))
+        v.name(1, "Anna", 7)
+        assertTrue(v.doubtful().isEmpty())
+    }
+
     @Test fun aSavedVoiceLearnsFromNewOccasions() {
         val a = direction(); val b = direction()
         val k = KnownVoice(1, "Anna", listOf(a)).learn(b)

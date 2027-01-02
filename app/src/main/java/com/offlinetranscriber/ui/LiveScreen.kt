@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.withStyle
@@ -213,7 +214,8 @@ fun LiveScreen() {
                 }
             }
         }
-        (text.error ?: problem)?.let { InfoBanner(it, Modifier.padding(horizontal = 16.dp), warning = true) }
+        val silenced by c.live.silenced.collectAsStateWithLifecycle()
+        (text.error ?: silenced ?: problem)?.let { InfoBanner(it, Modifier.padding(horizontal = 16.dp), warning = true) }
         val size = settings?.liveTextSize ?: 28
         LiveTextView(held ?: text, size, listening, Modifier.weight(1f), onShow = { showing = it }, onSpeaker = { naming = it },
             onSize = { v -> scope.launch { c.settings.update { it.copy(liveTextSize = v) } } })
@@ -292,7 +294,7 @@ private fun Status(text: LiveText, source: LiveSource?, sound: String?) {
         source == LiveSource.DEVICE_AUDIO -> "Listening to this phone's sound"
         else -> "Listening"
     }
-    val skipped = if (text.skippedMs > 0) "${text.skippedMs / 1000} s was skipped because this phone could not keep up." else null
+    val skipped = if (text.skippedMs > 0) "${text.skippedMs / 1000} s was skipped because this phone could not keep up. The text shows where." else null
     if (sound != null && source != null) AssistChip(onClick = {}, label = { Text(sound) }, leadingIcon = { Icon(Icons.Filled.Hearing, null, Modifier.size(18.dp)) }, modifier = Modifier.padding(horizontal = 16.dp))
     listOfNotNull(s, skipped).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
         Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -345,6 +347,8 @@ private fun LiveTextView(text: LiveText, savedSize: Int, listening: Boolean, mod
                 itemsIndexed(text.paragraphs) { i, p ->
                     if (p.typed) Surface(onClick = { onShow(p.text) }, color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
                         Text(p.text, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = style)
+                    } else if (p.gap) {
+                        Text(p.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = (size * 0.7f).coerceAtLeast(16f).sp, fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else Column {
                         text.labelAt(i)?.let { s -> LiveSpeakerLabel(text.nameOf(s), s, size) { onSpeaker(s) } }
                         if (i > 0 && text.paragraphs[i - 1].language != p.language)
@@ -382,7 +386,7 @@ private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Uni
     val app = LocalApp.current
     val c = app.appVm.container
     val saved by c.voices.all.collectAsStateWithLifecycle(emptyList())
-    var name by remember { mutableStateOf(text.names[speaker].orEmpty()) }
+    var name by remember { mutableStateOf(text.names[speaker].orEmpty().takeIf { speaker !in text.doubtful }.orEmpty()) }
     var remembering by remember { mutableStateOf(true) }
     val others = remember { c.live.othersThan(speaker) }
     fun save(n: String) {
@@ -392,6 +396,11 @@ private fun SpeakerNameDialog(speaker: Int, text: LiveText, onDismiss: () -> Uni
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Who is ${text.nameOf(speaker)}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (speaker in text.doubtful) text.names[speaker]?.let { n ->
+                    Text("This voice sounds like $n, but VoxNote is not sure.")
+                    Button(onClick = { save(n) }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text("Yes, this is $n") }
+                    TextButton(onClick = { remembering = false; onDismiss(); app.appVm.viewModelScope.launch { c.live.nameSpeaker(speaker, "", false) } }) { Text("No, somebody else") }
+                }
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
                 val suggestions = saved.map { it.name } - text.names.values.toSet()

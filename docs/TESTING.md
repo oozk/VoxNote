@@ -71,6 +71,27 @@ it as an indication.
 | German | 6.9 % | 7.3 % (5 languages) | 0 of 12 |
 | Turkish | 11.3 % | 10.8 % | 0 of 12 |
 
+## Measured vocabulary in live text
+28 sentences spoken by a synthetic English voice, each with one rare name or drug; medium boost (2.0). The matching
+rules were set on 12 of them, the other 16 were new.
+
+| | Right |
+|---|---|
+| No vocabulary | 6 of 28 |
+| Only matched in the text afterwards | 13 of 28 |
+| Listened for, in a list of 500 | 17 of 28 |
+| Both, as in the app | 19 of 28 |
+
+* 500 phrases instead of 64: the same speed, and word errors on 30 English FLEURS clips stayed between 5.7% and
+  6.1%. On 60 clips (English and Dutch, 200 phrases) one keyword was put in that was not said ("Biden" for
+  "Tibetan"); with 500 phrases only the English clips were counted to the end, with the same one.
+* Boost with 12 phrases: Low 8, Medium 10, High 11 of 12 right. High put in 3 Dutch keywords that were not said in
+  60 clips, the others none. So Medium is the default. This was measured with TinyASR, not with Whisper, which uses the same setting for
+  imported models.
+* Names changed by mistake in 2,305 FLEURS sentences: 3 of 109 names while the rules were being set (2 after the
+  last change), and with 105 other names only "Kruger" to a listed "Krüger".
+* A synthetic voice is easier than a room with people. None of this was measured on a phone.
+
 ## Measured speakers
 Limits were chosen on 6 AMI meetings (one distant microphone, 15 minutes each) and 44 VoxConverse talk shows and debates, then
 checked on other recordings. Share of the time at which the right person was shown, where one person spoke:
@@ -105,6 +126,8 @@ Turn on **airplane mode** (Wi-Fi and mobile data off) before step 1.
    Close the app and open it → it listens at once. Turn the phone after Stop → it does not start by itself.
    Delete all history while listening → the screen is empty and new words appear.
    Two people talk in turns → *Speaker 1* and *Speaker 2*. Tap a label, give a name, Clear, talk again → the name comes back.
+   Let a call come in while listening → the screen says there is no sound, and after the call a mark is in the text.
+   Say nothing for 10 minutes with the screen off → the microphone symbol goes and a notification says so.
 3. Audio files → choose an MP3/M4A file → START → progress, part x/y and ETA → open the transcript.
 4. Share an audio file from a file manager to Offline Transcriber → it imports and opens the Audio files screen.
 5. My Vocabulary → paste the 9-term list from the spec → *9 new* → add. Import a CSV. Export CSV.

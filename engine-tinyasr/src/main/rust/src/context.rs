@@ -19,6 +19,9 @@ pub const DEFAULT_CONTEXT_SCORE: f32 = 1.3;
 /// Maximum number of extracted phrases kept in a context graph.
 const MAX_PHRASES: usize = 32;
 
+/// VoxNote: explicit phrases are chosen by the user, so many more of them are allowed (upstream: 64).
+const MAX_EXPLICIT: usize = 500;
+
 #[derive(Clone, Debug)]
 struct Node {
     edges: Vec<(u32, u16)>, // sorted by token id
@@ -53,7 +56,7 @@ impl ContextGraph {
         let score = if score > 0.0 && score.is_finite() { score } else { DEFAULT_CONTEXT_SCORE };
         let bpe = BpeEncoder::new(pieces, allowed_ids);
         let mut seqs: Vec<Vec<u32>> = Vec::new();
-        for &raw in phrases.iter().take(MAX_PHRASES * 2) {
+        for &raw in phrases.iter().take(MAX_EXPLICIT) {
             let trimmed = raw.trim();
             if trimmed.is_empty() {
                 continue;

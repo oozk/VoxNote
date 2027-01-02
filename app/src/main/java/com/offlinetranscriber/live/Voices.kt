@@ -26,6 +26,8 @@ class Voices(known: List<KnownVoice> = emptyList()) {
     private class Person(val id: Int) {
         var name: String? = null
         var known: Long? = null
+        /** [known] is only likely. */
+        var doubt = false
         /** The user gave or removed the name, so it is not changed any more. */
         var byUser = false
     }
@@ -45,6 +47,8 @@ class Voices(known: List<KnownVoice> = emptyList()) {
     @Synchronized fun resolve(id: Int): Int { var v = id; while (true) v = joined[v] ?: return v }
 
     @Synchronized fun names(): Map<Int, String> = buildMap { for (p in people.values) p.name?.let { put(p.id, it) } }
+    /** Voices that got a saved name without being surely like it. */
+    @Synchronized fun doubtful(): Set<Int> = people.values.filter { it.doubt && it.name != null }.mapTo(HashSet()) { it.id }
     /** All voices heard in this conversation. */
     @Synchronized fun ids(): List<Int> = people.keys.toList()
     @Synchronized fun knownId(id: Int): Long? = people[resolve(id)]?.known
@@ -100,14 +104,24 @@ class Voices(known: List<KnownVoice> = emptyList()) {
     /** Is this someone the user named before? */
     private fun recognise(voice: Int) {
         val p = people.getValue(voice)
-        if (p.byUser || p.known != null) return
+        if (p.byUser || p.known != null && !p.doubt) return
         val c = centre(voice) ?: return
+        if (p.doubt) {
+            // more speech settles it: surely this person, or not after all
+            val like = known.firstOrNull { it.id == p.known }?.likeness(c) ?: -1f
+            if (like >= CERTAIN) p.doubt = false
+            else if (like < NOT_KNOWN) { p.doubt = false; p.known = null; p.name = null }
+            else return
+            version++
+            return
+        }
         val k = known.maxByOrNull { it.likeness(c) } ?: return
         if (k.likeness(c) < KNOWN) return
         val other = people.values.firstOrNull { it.known == k.id }
         if (other != null) { if (k.likeness(c) >= JOIN) join(other.id, voice); return }
         p.known = k.id
         p.name = k.name
+        p.doubt = k.likeness(c) < CERTAIN
         version++
     }
 
@@ -115,7 +129,7 @@ class Voices(known: List<KnownVoice> = emptyList()) {
     private fun join(a: Int, b: Int): Int {
         val keep = people.getValue(minOf(a, b))
         val gone = people.getValue(maxOf(a, b))
-        if (keep.name == null && !keep.byUser || gone.byUser && !keep.byUser) { keep.name = gone.name; keep.known = gone.known; keep.byUser = gone.byUser }
+        if (keep.name == null && !keep.byUser || gone.byUser && !keep.byUser) { keep.name = gone.name; keep.known = gone.known; keep.byUser = gone.byUser; keep.doubt = gone.doubt }
         groups.forEach { if (it.voice == gone.id) it.voice = keep.id }
         people.remove(gone.id)
         joined[gone.id] = keep.id
@@ -132,7 +146,7 @@ class Voices(known: List<KnownVoice> = emptyList()) {
         if (a === b) return
         val name = b.name ?: a.name
         val id = if (b.name != null) b.known else a.known
-        people[join(a.id, b.id)]?.let { it.name = name; it.known = id; it.byUser = true }
+        people[join(a.id, b.id)]?.let { it.name = name; it.known = id; it.byUser = true; it.doubt = false }
     }
 
     /** Gives a voice a name (null or blank: takes it away). [knownId]: the saved voice it now belongs to. */
@@ -141,6 +155,7 @@ class Voices(known: List<KnownVoice> = emptyList()) {
         p.name = name?.trim()?.ifEmpty { null }
         p.known = knownId
         p.byUser = true
+        p.doubt = false
         version++
     }
 
@@ -151,7 +166,7 @@ class Voices(known: List<KnownVoice> = emptyList()) {
     @Synchronized fun setKnown(list: List<KnownVoice>) {
         known = list
         version++
-        for (p in people.values) p.known?.let { k -> val v = list.firstOrNull { it.id == k }; if (v == null) { p.known = null; p.byUser = true } else p.name = v.name }
+        for (p in people.values) p.known?.let { k -> val v = list.firstOrNull { it.id == k }; if (v == null) { p.known = null; p.byUser = true; p.doubt = false } else p.name = v.name }
     }
 
     /** A new conversation: numbers start at 1 again, saved voices stay known. */
@@ -164,6 +179,10 @@ class Voices(known: List<KnownVoice> = emptyList()) {
         const val JOIN = 0.7f
         /** From this likeness on a voice is a saved one. */
         const val KNOWN = 0.6f
+        /** Below this likeness the name of a saved voice is shown with a question mark. */
+        const val CERTAIN = 0.7f
+        /** A doubtful name is taken away below this. */
+        const val NOT_KNOWN = 0.55f
         private const val NEW_AFTER = 3
         private const val SURE = 6
         private const val FORGET_S = 30.0
