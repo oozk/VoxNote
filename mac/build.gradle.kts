@@ -250,6 +250,15 @@ val versionFile = tasks.register("versionFile") {
 }
 kotlin.sourceSets["main"].kotlin.srcDir(versionFile)
 
+/** macOS's own tool makes the icon file: small pictures put in it by hand show as coloured noise in Finder's list. */
+val icon = tasks.register<Exec>("icon") {
+    val from = file("icon/VoxNote.iconset")
+    val out = layout.buildDirectory.file("icon/VoxNote.icns")
+    inputs.dir(from); outputs.file(out)
+    doFirst { out.get().asFile.parentFile.mkdirs() }
+    commandLine("iconutil", "-c", "icns", from.path, "-o", out.get().asFile.path)
+}
+
 compose.desktop.application {
     mainClass = "com.offlinetranscriber.MainKt"
     jvmArgs += listOf("-Xmx1g", "-XX:+UseSerialGC", "-Dapple.awt.application.appearance=system")
@@ -266,7 +275,7 @@ compose.desktop.application {
             bundleID = "com.offlinetranscriber.mac"
             minimumSystemVersion = minimumMacOs
             appCategory = "public.app-category.productivity"
-            iconFile.set(file("icon/VoxNote.icns"))
+            if (isMac) iconFile.set(layout.file(icon.map { it.outputs.files.singleFile }))
             infoPlist {
                 extraKeysRawXml = """
                     <key>NSMicrophoneUsageDescription</key>

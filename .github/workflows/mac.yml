@@ -40,6 +40,11 @@ jobs:
           plutil -p "$RUNNER_TEMP/VoxNote.app/Contents/Info.plist"
           "$RUNNER_TEMP/VoxNote.app/Contents/MacOS/VoxNote" --self-test app/src/test/resources/jfk.wav | tee out/self-test.txt
           grep -q "SELF-TEST OK" out/self-test.txt
+      - name: The icon as Finder draws it
+        run: |
+          swiftc mac/icon/render.swift -o "$RUNNER_TEMP/render"
+          "$RUNNER_TEMP/render" out/icon.jpg "$RUNNER_TEMP/VoxNote.app" /System/Applications/Notes.app
+          echo PNGBEGIN; base64 -b 100 -i out/icon.jpg; echo; echo PNGEND
       - name: Screenshots
         run: |
           open -n "$RUNNER_TEMP/VoxNote.app" --args --play "$PWD/app/src/test/resources/jfk.wav"
@@ -76,5 +81,6 @@ jobs:
           path: |
             out/*.txt
             out/live.png
+            out/icon.jpg
             mac/build/reports/tests/
           compression-level: 0

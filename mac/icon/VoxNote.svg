@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f78cf"/><stop offset="1" stop-color="#1a5294"/></linearGradient></defs>
-<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#g)"/>
-<g transform="translate(-28 -28) scale(10)">
-<g><path fill="#fff" d="M44,30a8,8 0,0 1,16 0v20a8,8 0,0 1,-16 0z" transform="translate(2 0)"/>
-<path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M40,46a14,14 0,0 0,28 0M54,60v8"/>
-<path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M36,76h36M42,84h24"/></g></g></svg>
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b86df"/><stop offset="1" stop-color="#174b8a"/></linearGradient></defs>
+<path fill="url(#g)" d="M383.414,100 L640.586,100.000 C722.193,100.000 762.997,100.000 806.921,113.889 L806.921,113.889 C854.878,131.344 892.656,169.122 910.111,217.079 C924.000,261.003 924.000,301.807 924.000,383.414 L924.000,640.586 C924.000,722.193 924.000,762.997 910.111,806.921 L910.111,806.921 C892.656,854.878 854.878,892.656 806.921,910.111 C762.997,924.000 722.193,924.000 640.586,924.000 L383.414,924.000 C301.807,924.000 261.003,924.000 217.079,910.111 L217.079,910.111 C169.122,892.656 131.344,854.878 113.889,806.921 C100.000,762.997 100.000,722.193 100.000,640.586 L100.000,383.414 C100.000,301.807 100.000,261.003 113.889,217.079 L113.889,217.079 C131.344,169.122 169.122,131.344 217.079,113.889 C261.003,100.000 301.807,100.000 383.414,100.000 Z"/>
+<g transform="translate(63.799999999999955 63.799999999999955) scale(8.3)"><path fill="#fff" d="M46,30a8,8 0,0 1,16 0v20a8,8 0,0 1,-16 0z"/>
+<path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M40,46a14,14 0,0 0,28 0M54,60v8M36,76h36M42,84h24"/></g></svg>

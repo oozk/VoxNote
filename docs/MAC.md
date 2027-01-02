@@ -48,6 +48,7 @@ Keys: ⌘L start and stop, ⇧⌘H hold, ⌘N new conversation, ⇧⌘C copy all
 - `-Pnewest` makes the version for macOS 27. Without it ONNX Runtime is 1.19.2: the version in the Android app needs macOS 13.4. `checkMinimum` reads from every library which macOS it needs.
 - Both apps use `sounds/yamnet.onnx`, Google's `yamnet.tflite` converted with tf2onnx 1.16.1 (`--opset 17`). On 27 test windows the top label was the same 26 times and no score differed by more than 0.17; most of that is rounding in the compressed model.
 - Of the icon library only the icons in use are packed (`slimIcons`), and language packs are read where they are in the app, not unpacked.
+- `icon/VoxNote.iconset` becomes the icon file with Apple's `iconutil`. `icon/render.swift` shows an app's icon as Finder draws it at each size.
 - `.github/workflows/mac.yml` builds and tests on GitHub's Macs, the Monterey version on macOS 15 with each chip (GitHub has no macOS 12 any more), and the newest version on macOS 27. The Monterey version is tried on macOS 27 too.
 
 `VoxNote.app/Contents/MacOS/VoxNote --self-test speech.wav` plays a file into live transcription and prints the text. `--play speech.wav` opens the app with
