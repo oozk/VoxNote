@@ -10,7 +10,22 @@ concurrency:
   group: mac-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  icon:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: The icon for macOS 26 and newer
+        run: |
+          mkdir car
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer"
+          xcrun actool mac/icon/VoxNote.icon --compile car --app-icon VoxNote --platform macosx --target-device mac --minimum-deployment-target 12.0 --enable-on-demand-resources NO --output-partial-info-plist car/icon.plist
+          ls -l car/Assets.car
+      - uses: actions/upload-artifact@v4
+        with: { name: Icon, path: car/Assets.car, if-no-files-found: error }
   build:
+    needs: icon
     strategy:
       fail-fast: false
       matrix:
@@ -23,6 +38,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: Icon, path: mac/icon }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - name: Tests
@@ -38,6 +55,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/VoxNote.app"
           codesign -dv "$RUNNER_TEMP/VoxNote.app"
           plutil -p "$RUNNER_TEMP/VoxNote.app/Contents/Info.plist"
+          ls -l "$RUNNER_TEMP/VoxNote.app/Contents/Resources"; test -f "$RUNNER_TEMP/VoxNote.app/Contents/Resources/Assets.car"
           "$RUNNER_TEMP/VoxNote.app/Contents/MacOS/VoxNote" --self-test app/src/test/resources/jfk.wav | tee out/self-test.txt
           grep -q "SELF-TEST OK" out/self-test.txt
       - name: The icon as Finder draws it

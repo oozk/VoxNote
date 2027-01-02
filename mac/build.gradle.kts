@@ -259,6 +259,23 @@ val icon = tasks.register<Exec>("icon") {
     commandLine("iconutil", "-c", "icns", from.path, "-o", out.get().asFile.path)
 }
 
+/**
+ * The icon for macOS 26 and newer. Without it they put the small sizes on a grey tile. Only Xcode 26 on macOS 26 can
+ * make it, from icon/VoxNote.icon with `actool` (see mac.yml), so it is used when it is there.
+ */
+val layeredIcon = file("icon/Assets.car")
+
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    inputs.files(layeredIcon)
+    doLast {
+        if (!layeredIcon.exists()) return@doLast
+        val app = layout.buildDirectory.dir("compose/binaries/main/app/VoxNote.app").get().asFile
+        layeredIcon.copyTo(app.resolve("Contents/Resources/Assets.car"), overwrite = true)
+        val sign = ProcessBuilder("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", app.path).inheritIO().start()
+        check(sign.waitFor() == 0) { "codesign failed" }
+    }
+}
+
 compose.desktop.application {
     mainClass = "com.offlinetranscriber.MainKt"
     jvmArgs += listOf("-Xmx1g", "-XX:+UseSerialGC", "-Dapple.awt.application.appearance=system")
@@ -280,7 +297,7 @@ compose.desktop.application {
                 extraKeysRawXml = """
                     <key>NSMicrophoneUsageDescription</key>
                     <string>VoxNote turns what people say into text on this Mac. The sound is not recorded and not sent anywhere.</string>
-                """.trimIndent()
+                """.trimIndent() + if (layeredIcon.exists()) "\n<key>CFBundleIconName</key>\n<string>VoxNote</string>" else ""
             }
         }
     }
