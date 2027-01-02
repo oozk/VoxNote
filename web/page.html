@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: data:; worker-src blob:; style-src 'unsafe-inline'; img-src data:">
+<title>VoxNote</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%231F5FAD'/%3E%3Cpath d='M12 14a3 3 0 0 0 3-3V7a3 3 0 0 0-6 0v4a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 16v3' fill='none' stroke='white' stroke-width='1.8'/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: light dark; --bg:#f8f9ff; --text:#191c20; --soft:#55606f; --line:#c3c7cf; --tint:#1f5fad; --on:#fff; --fill:#d6e3ff; --onfill:#001b3e; --stop:#b3261e; --warn:#8c1d18; --warnbg:#ffdad6; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111318; --text:#e2e2e9; --soft:#a9b0bd; --line:#43474e; --tint:#a9c7ff; --on:#003063; --fill:#00468c; --onfill:#d6e3ff; --stop:#c9362c; --warn:#ffdad6; --warnbg:#5c1511; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 16px/1.45 "Segoe UI", Roboto, system-ui, sans-serif; }
+header, footer { display: flex; align-items: center; gap: 10px; padding: 12px max(20px, calc(50vw - 460px)); flex-wrap: wrap; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 auto 0 0; }
+button, select { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+select option { background: var(--bg); color: var(--text); }
+button:hover, select:hover { border-color: var(--tint); }
+:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+main { flex: 1; overflow-y: auto; padding: 12px max(20px, calc(50vw - 460px)); font-size: clamp(22px, 2.4vw, 32px); line-height: 1.4; }
+main p { margin: 0 0 .6em; white-space: pre-wrap; overflow-wrap: anywhere; }
+#open { color: var(--soft); }
+#hint { color: var(--soft); font-size: 18px; }
+#problem { margin: 0 max(20px, calc(50vw - 460px)); padding: 12px 16px; border-radius: 8px; background: var(--warnbg); color: var(--warn); }
+[hidden] { display: none !important; }
+footer { border-top: 1px solid var(--line); }
+#toggle { min-width: 130px; border: 0; border-radius: 24px; min-height: 48px; font-weight: 600; background: var(--tint); color: var(--on); }
+#toggle.on { background: var(--stop); color: #fff; }
+#status { flex: 1; min-width: 220px; color: var(--soft); font-size: 15px; }
+#level { height: 4px; width: 100%; max-width: 220px; background: var(--fill); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+#level i { display: block; height: 100%; width: 100%; background: var(--tint); transform: scaleX(0); transform-origin: left; }
+dialog { width: min(620px, 92vw); border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--text); padding: 22px; }
+dialog::backdrop { background: #0006; }
+dialog h2 { margin: 0 0 8px; font-size: 20px; }
+dialog p { margin: 0 0 12px; color: var(--soft); }
+dialog textarea { width: 100%; height: 220px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+dialog pre { white-space: pre-wrap; font: 13px/1.5 "Segoe UI", system-ui, sans-serif; max-height: 50vh; overflow: auto; }
+.row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+table { border-collapse: collapse; width: 100%; } td { padding: 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; } td:first-child { color: var(--soft); padding-right: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VoxNote</h1>
+  <select id="lang" aria-label="Language spoken"></select>
+  <button id="words">Keywords</button>
+  <button id="copy">Copy</button>
+  <button id="save">Save text</button>
+  <button id="clear">Clear</button>
+</header>
+<div id="problem" role="alert" hidden></div>
+<main id="scroll">
+  <p id="hint">Opening the speech models in this file…</p>
+  <div id="text" aria-live="polite"></div>
+  <p id="open"></p>
+</main>
+<footer>
+  <button id="toggle" disabled>Start</button>
+  <div id="status"><span id="say">Loading</span><div id="level"><i></i></div></div>
+  <button id="check">PC check</button>
+  <button id="about">About</button>
+</footer>
+<dialog id="wordsBox"><h2>Keywords</h2>
+  <p>Names and terms VoxNote should listen for, one per line, up to 500. You can also open the word list you exported from the phone or the Mac.</p>
+  <textarea id="wordsText" spellcheck="false" aria-label="Keywords, one per line"></textarea>
+  <div class="row"><button id="wordsOpen" style="margin-right:auto">Open a list</button><button id="wordsSave">Save as file</button><button id="wordsDone">Done</button></div>
+  <input id="wordsFile" type="file" accept=".csv,.txt,.json,.tsv" hidden></dialog>
+<dialog id="checkBox"><h2>PC check</h2><p>How this PC and browser do. Copy this when something does not work.</p><table id="checkRows"></table><div class="row"><button id="checkCopy">Copy</button><button id="checkDone">Close</button></div></dialog>
+<dialog id="aboutBox"><h2>About VoxNote</h2><p>Test version for the browser. Speech is turned into text on this PC. Sound is not recorded, and this page is blocked from contacting the internet.</p><pre id="legal"></pre><div class="row"><button id="aboutDone">Close</button></div></dialog>
+<script>
+'use strict';
+const PACKS = /*PACKS*/[];
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem('voxnote.' + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('voxnote.' + k, v); return true; } catch { return false; } }
+};
+const info = { load: 0, worst: 0, mic: 'not asked yet', storage: '' };
+let worker, run = 0, listening = false, starting = false, loaded = null, sent = 0, audio = null, stream = null;
+let pars = [], parEnd = -9, words = [], lastVoice = 0;
+
+const say = s => { $('say').textContent = s; };
+function problem(s) { $('problem').textContent = s || ''; $('problem').hidden = !s; }
+function button() { const b = $('toggle'); b.textContent = listening ? 'Stop' : 'Start'; b.classList.toggle('on', listening); }
+
+// ---- the files inside this file
+function raw(id) {
+  const s = $(id).textContent;
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
+  const end = s.trimEnd().length, pad = s[end - 2] === '=' ? 2 : s[end - 1] === '=' ? 1 : 0;
+  const out = new Uint8Array(end / 4 * 3 - pad);
+  for (let i = 0, o = 0; i < end; i += 1 << 20) { const b = atob(s.slice(i, Math.min(end, i + (1 << 20)))); for (let k = 0; k < b.length; k++) out[o++] = b.charCodeAt(k); }
+  return out;
+}
+const blobUrl = id => URL.createObjectURL(new Blob([$(id).textContent], { type: 'text/javascript' }));
+
+// ---- text on the page
+const join = ws => ws.reduce((s, w) => s + (w.join || !s ? '' : ' ') + w.text, '');
+function newPar() { const p = document.createElement('p'); $('text').append(p); pars.push(p); return p; }
+function commit(ws) {
+  if (!ws.length) return;
+  let p = pars[pars.length - 1];
+  if (!p || ws[0].start - parEnd > 2.5) p = newPar();     // a pause starts a new paragraph
+  const t = join(ws);
+  p.append((p.textContent && !ws[0].join ? ' ' : '') + t);
+  parEnd = ws[ws.length - 1].end;
+  store.set('text', allText());
+}
+const allText = () => pars.map(p => p.textContent).join('\n');
+function show(events) {
+  const s = $('scroll'), atEnd = s.scrollHeight - s.scrollTop - s.clientHeight < 80;
+  for (const e of events) {
+    if (e.type === 'commit') { commit(e.words); $('open').textContent = ''; }
+    else if (e.type === 'partial') $('open').textContent = join([...e.open, ...e.tail]);
+  }
+  if (pars.length || $('open').textContent) $('hint').hidden = true;
+  if (atEnd) s.scrollTop = s.scrollHeight;
+}
+
+// ---- listening
+function pcm(block) {
+  if (!listening) return;
+  let sum = 0; for (const v of block) sum += v * v;
+  const l = Math.sqrt(sum / block.length);
+  if (l > 1e-4) lastVoice = performance.now();
+  $('level').firstChild.style.transform = `scaleX(${Math.min(1, l * 8).toFixed(3)})`;
+  sent += block.length / 16000;
+  worker.postMessage({ type: 'pcm', run, pcm: block }, [block.buffer]);
+  const behind = sent - info.heard;
+  say(behind > 3 ? `This PC is ${Math.round(behind)} seconds behind` : performance.now() - lastVoice > 4000 ? 'No sound from the microphone' : 'Listening');
+}
+const micErrors = {
+  NotAllowedError: 'The browser or your organisation blocks the microphone. Click the microphone or lock sign in the address bar and choose Allow, then press Start. In Windows, check Settings, Privacy, Microphone as well.',
+  NotFoundError: 'No microphone was found. Connect one and press Start.',
+  NotReadableError: 'The microphone is in use by another app, or Windows blocks it. Close that app and press Start.'
+};
+async function start() {
+  if (starting || listening || !loaded) return;
+  starting = true; problem(''); say('Waiting for the microphone');
+  $('hint').textContent = 'Waiting for the microphone. If the browser asks, choose Allow.';
+  try {
+    if (!navigator.mediaDevices) throw new Error('This browser gives no microphone to a file opened from disk.');
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+    info.mic = 'works (' + stream.getAudioTracks()[0].label + ')';
+    audio = new AudioContext({ sampleRate: 16000 });
+    // a data: address, because Chromium refuses a blob: one here for a page opened from disk
+    await audio.audioWorklet.addModule('data:text/javascript,' + encodeURIComponent($('capture').textContent));
+    const src = audio.createMediaStreamSource(stream), node = new AudioWorkletNode(audio, 'capture', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+    node.port.onmessage = e => pcm(e.data);
+    src.connect(node).connect(audio.destination);           // the node outputs silence
+    stream.getAudioTracks()[0].onended = () => { if (listening) { stop(); problem('The microphone was disconnected. Press Start to go on.'); } };
+    run++; sent = 0; info.heard = 0; info.worked = 0; parEnd = -9; lastVoice = performance.now();
+    worker.postMessage({ type: 'start', run, lang: $('lang').value, words });
+    await audio.resume();
+    listening = true; say('Listening');
+    if (!pars.length) { $('hint').textContent = 'Listening. Say something.'; }
+  } catch (e) {
+    info.mic = 'failed: ' + e.name;
+    problem(micErrors[e.name] || 'Listening could not start: ' + e.message);
+    say('Not listening'); release();
+    $('hint').textContent = 'Press Start to transcribe.';
+  }
+  starting = false; button();
+}
+function release() {
+  stream?.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null;
+  audio?.close(); audio = null; $('level').firstChild.style.transform = 'scaleX(0)';
+}
+let finished = null;
+function stop() {
+  if (!listening) return Promise.resolve();
+  listening = false; release(); button(); say('Finishing');
+  return new Promise(r => { finished = r; worker.postMessage({ type: 'finish', run }); });
+}
+
+// ---- language packs
+function packOf(lang) { return PACKS.find(p => p.languages.some(l => l[0] === lang)); }
+let wantLoaded = null;
+function load(lang) {
+  const p = packOf(lang);
+  if (loaded === p.name) return Promise.resolve();
+  loaded = null; $('toggle').disabled = true; say('Loading ' + $('lang').selectedOptions[0].text);
+  return new Promise(r => setTimeout(() => {               // lets the page draw first
+    const t = performance.now(), asr = raw('pack-' + p.name), vad = raw('vad');
+    wantLoaded = () => { info.load = (performance.now() - t) / 1000; loaded = p.name; $('toggle').disabled = false; say('Ready'); r(); };
+    worker.postMessage({ type: 'load', name: p.name, asr, vad }, [asr.buffer, vad.buffer]);
+  }, 30));
+}
+$('lang').onchange = async () => {
+  $('lang').disabled = true;
+  const was = listening; await stop();
+  store.set('lang', $('lang').value);
+  await load($('lang').value);
+  $('lang').disabled = false;
+  if (was) start();
+};
+
+// ---- buttons
+$('toggle').onclick = () => listening ? stop() : start();
+$('clear').onclick = async () => {
+  if (!allText() && !$('open').textContent) return;
+  if (!confirm('Delete the text on this page? This cannot be undone.')) return;
+  const was = listening; await stop();
+  $('text').replaceChildren(); $('open').textContent = ''; pars = []; store.set('text', '');
+  $('hint').hidden = false; $('hint').textContent = 'Press Start to transcribe.';
+  if (was) start();
+};
+function saveFile(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+async function copyText(b, t) {
+  const was = b.textContent;
+  try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch { b.textContent = 'Not copied'; }
+  setTimeout(() => { b.textContent = was; }, 1500);
+}
+const shown = () => [allText(), $('open').textContent].filter(Boolean).join('\n');
+$('copy').onclick = () => copyText($('copy'), shown());
+$('save').onclick = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); saveFile(`VoxNote ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.txt`, shown().replace(/\n/g, '\r\n')); };
+
+// ---- keywords
+function csv(text) {                                       // rows of cells, quotes as in RFC 4180
+  const rows = [[]]; let c = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"' && !c) q = true;
+    else if (ch === ',') { rows[rows.length - 1].push(c); c = ''; }
+    else if (ch === '\n') { rows[rows.length - 1].push(c.replace(/\r$/, '')); c = ''; rows.push([]); }
+    else c += ch;
+  }
+  rows[rows.length - 1].push(c);
+  return rows.filter(r => r.some(x => x.trim()));
+}
+function readList(name, text) {
+  text = text.replace(/^\ufeff/, '');
+  if (!/\.csv$/i.test(name)) return text.split(/\r?\n/).filter(l => l[0] !== '#').map(l => l.split('|')[0]);
+  const rows = csv(text), head = rows[0].map(h => h.trim().toLowerCase());
+  const k = head.findIndex(h => ['phrase', 'term', 'word', 'keyword'].includes(h));
+  return (k < 0 ? rows : rows.slice(1)).map(r => r[Math.max(0, k)] || '');
+}
+const tidy = ls => [...new Set(ls.map(l => l.trim()).filter(Boolean))].slice(0, 500);
+function setWords(ls) { words = tidy(ls); store.set('words', words.join('\n')); $('words').textContent = words.length ? `Keywords (${words.length})` : 'Keywords'; worker?.postMessage({ type: 'words', words }); }
+$('words').onclick = () => { $('wordsText').value = words.join('\n'); $('wordsBox').showModal(); };
+$('wordsDone').onclick = () => $('wordsBox').close();
+$('wordsBox').onclose = () => setWords($('wordsText').value.split('\n'));
+$('wordsOpen').onclick = () => $('wordsFile').click();
+$('wordsFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('wordsText').value = tidy([...$('wordsText').value.split('\n'), ...readList(f.name, await f.text())]).join('\n'); e.target.value = ''; };
+$('wordsSave').onclick = () => saveFile('VoxNote keywords.txt', tidy($('wordsText').value.split('\n')).join('\r\n'));
+
+// ---- check and about
+function rows() {
+  const load = info.heard > 5 ? Math.round(100 * info.worked / info.heard) : 0;
+  return [
+    ['Microphone', info.mic],
+    ['Time spent on speech', load ? `${load}% of one processor core` : 'known after 5 seconds of listening'],
+    ['Keeps up', !load ? 'known after 5 seconds of listening' : info.worst > 5 ? 'no, the text falls behind' : 'yes'],
+    ['Furthest behind', info.worst ? info.worst.toFixed(1) + ' seconds' : '–'],
+    ['Loading the language', info.load.toFixed(1) + ' seconds'],
+    ['Text kept after closing', info.storage],
+    ['Browser', navigator.userAgent],
+    ['Processor threads', String(navigator.hardwareConcurrency)]
+  ];
+}
+function drawCheck() { $('checkRows').replaceChildren(...rows().map(r => { const tr = document.createElement('tr'); r.forEach(c => { const td = document.createElement('td'); td.textContent = c; tr.append(td); }); return tr; })); }
+$('check').onclick = () => { drawCheck(); $('checkBox').showModal(); };
+$('checkCopy').onclick = () => copyText($('checkCopy'), rows().map(r => r.join(': ')).join('\n'));
+$('checkDone').onclick = () => $('checkBox').close();
+$('about').onclick = () => { $('legal').textContent = $('licences').textContent; $('aboutBox').showModal(); };
+$('aboutDone').onclick = () => $('aboutBox').close();
+
+addEventListener('DOMContentLoaded', async () => {
+  for (const p of PACKS) for (const [code, name] of p.languages) $('lang').add(new Option(name, code));
+  [...$('lang').options].sort((a, b) => a.text === 'English' ? -1 : b.text === 'English' ? 1 : a.text.localeCompare(b.text)).forEach(o => $('lang').add(o));
+  const l = store.get('lang'); if (l && packOf(l)) $('lang').value = l; else $('lang').selectedIndex = 0;
+  const visits = +(store.get('visits') || 0); info.storage = store.set('visits', visits + 1) ? (visits ? 'yes' : 'known after opening this page a second time') : 'no, save your text as a file';
+  const old = store.get('text'); if (old) { old.split('\n').forEach(t => { newPar().textContent = t; }); $('hint').hidden = true; }
+  setWords((store.get('words') || '').split('\n'));
+  if (typeof WebAssembly !== 'object') return problem('This browser blocks WebAssembly, which VoxNote needs. Your organisation may have switched it off.');
+  try { worker = new Worker(blobUrl('worker')); } catch (e) { return problem('This browser does not let the page start its speech engine: ' + e.message); }
+  worker.onerror = e => problem('The speech engine stopped: ' + (e.message || 'it could not start') + '. Reload the page.');
+  worker.onmessage = async ({ data: m }) => {
+    if (m.type === 'ready') { await load($('lang').value); start(); }
+    else if (m.type === 'loaded') wantLoaded();
+    else if (m.type === 'events' && m.run === run) { info.heard = m.heard; info.worked = m.worked; if (listening) info.worst = Math.max(info.worst, sent - m.heard); show(m.events); if ($('checkBox').open) drawCheck(); }
+    else if (m.type === 'finished') { say('Stopped'); finished?.(); finished = null; }
+    else if (m.type === 'error') { problem('Something went wrong in the speech engine: ' + m.message); say('Not listening'); listening = false; release(); button(); finished?.(); finished = null; }
+  };
+  worker.postMessage({ type: 'init', builds: [raw('wasm-fast'), raw('wasm')] });
+});
+</script>
+<!--DATA-->
+</body>
+</html>
