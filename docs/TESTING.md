@@ -19,7 +19,8 @@
 | `LiveControllerTest` | real recogniser and database: deleting History while listening, after a stop, Clear, typed replies, not hearing its own voice, a named voice recognised in the next conversation |
 | `LiveTranscriberTest` | live text with a scripted recogniser: partial and final words, paragraphs, switching language without losing text, unsure detection, long silence, a phone that is too slow, pause and continue, engine failure, vocabulary on live text, clear, typed replies, name alerts, sound label choice |
 | `TinyAsrHostTest` (native) | **the real TinyASR library and models**: text grows while JFK speaks, an English–Dutch–English conversation, audio files, importing a language pack |
-| `SpeakersTest` | the voice model against its Python original, numbering, saved voices, splitting text at a change of speaker, joining voices, a failing model |
+| `SpeakersTest` | the voice models against their Python originals, numbering, saved voices, the second look, people talking at once, splitting text at a change of speaker, joining voices, failing models |
+| `RegisterTest` | what the register learns and does not, corrections, joining, forgetting, the file to another device and damaged files |
 | `SpeakerRecordingsTest` (native) | right person per word on your own recordings, see *Measured speakers* |
 | `UpgradeTest` | the word list and settings survive the update from 2.1 |
 | `ShareFilesTest` | the files Google Drive, OneDrive or mail receive from *Share*, several at once, equal titles; Excel encodings of an imported word list |
@@ -101,9 +102,24 @@ checked on other recordings. Share of the time at which the right person was sho
 | Meetings, 4 people, one distant microphone | 93 % | 90 % (6 meetings, 80 to 99 %) |
 | Talk shows and debates, 1 to 15 people | 98 % | 97 % (22 recordings, 88 to 100 %) |
 
-On average about one voice too many appears in a meeting; *Same person as* joins them. Through the whole app with TinyASR (the first
-4 minutes of six of the other recordings): 81 and 92 % of words in meetings, 95 to 99 % in talk shows, with the voice model busy 1 to 3 % of
-the time on one core of a computer (about 6 % on top of the recogniser). Almost all of this is English. The model was also compared on MLS audiobooks: different people stayed under 0.49 in Dutch, French and German (8 or 9 speakers each). Turkish was not measured. Words spoken through each other are not counted and will often go to one person.
+This is the first look, as the words appear. On average it finds about one voice too many in a meeting. Through the whole app with TinyASR (the first
+4 minutes of six of the other recordings): 81 and 92 % of words in meetings, 95 to 99 % in talk shows, with the voice models busy 2 to 7 % of
+the time on one core of a computer. Almost all of this is English. The model was also compared on MLS audiobooks: different people stayed under 0.49 in Dutch, French and German (8 or 9 speakers each). Turkish was not measured. Words spoken through each other are not counted and will often go to one person.
+
+**With the second look** (from 2.4), same recordings, every second talk show:
+
+| | Right before | Right after | Number of people wrong by |
+|---|---|---|---|
+| Meetings it was tuned on | 93.4 % | 95 % | 0.2 |
+| Other meetings | 90.1 % | 94 % | 0.5 |
+| Talk shows | 97.1 % | 97.0 % | 0.4 |
+
+After the first minute of a meeting 92.5 instead of 86.1 % is right. **Talking at once** is found in about half of the time it happens (46 to 58 %);
+when it is marked, that is right 87 to 88 % of the time. Short interjections are not marked.
+
+**The register**, over 12 meetings one after the other, with 21 people: 26 of 28 returning people recognised, nobody by a wrong name, none of 17 new
+people taken for somebody else, and 21 entries in the end. The best likeness of a new person was 0.50. Same room and microphone, mostly English:
+expect less elsewhere.
 
 Saved voices: nine pairs of the same person in two meetings had a likeness of 0.64 or more after 4 prints; different people in one
 room reached 0.47 in 99 % of pairs and 0.58 at most. This was the same room and microphone, so expect less elsewhere; naming somebody again adds a print.

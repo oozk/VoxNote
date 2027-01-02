@@ -38,8 +38,8 @@ Keys: ⌘L start and stop, ⇧⌘H hold, ⌘N new conversation, ⇧⌘C copy all
 - `src/main/kotlin/platform` has the few Android calls those files make, done the Mac way. `src/main/kotlin/voxnote` replaces what is only for Android.
 - `native/` has the microphone permission, the share menu and staying awake.
 - ONNX Runtime stays at 1.19.2: the version in the Android app needs macOS 13.4. `checkMinimum` reads from every library which macOS it needs.
-- `assets/sounds/yamnet.onnx` is the Android app's `yamnet.tflite`, converted with tf2onnx 1.16.1 (`--opset 17`), because LiteRT has no Java library for
-  Macs. On 27 test windows the top label was the same 26 times and no score differed by more than 0.17; most of that is rounding in the compressed model.
+- Both apps use `sounds/yamnet.onnx`, Google's `yamnet.tflite` converted with tf2onnx 1.16.1 (`--opset 17`). On 27 test windows the top label was the same 26 times and no score differed by more than 0.17; most of that is rounding in the compressed model.
+- Of the icon library only the icons in use are packed (`slimIcons`), and language packs are read where they are in the app, not unpacked.
 - `.github/workflows/mac.yml` builds and tests on GitHub's Macs, one of each chip. They run macOS 15, as GitHub has no macOS 12 any more.
 
 `VoxNote.app/Contents/MacOS/VoxNote --self-test speech.wav` plays a file into live transcription and prints the text. `--play speech.wav` opens the app with

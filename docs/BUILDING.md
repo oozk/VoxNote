@@ -54,7 +54,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 ## Notes
-* ABIs: `arm64-v8a` (phones and tablets) and `x86_64` (emulators, Chromebooks). The arm64 build
+* ABIs: `arm64-v8a` (phones and tablets). For an emulator or Chromebook: `-Pvoxnote.abis=x86_64`. The arm64 build
   targets ARMv8.2-A with fp16 and dot-product (practically every arm64 phone since 2018).
 * Native code is always compiled with optimisations, even in debug builds, because an
   unoptimised whisper.cpp is 10–50× slower.

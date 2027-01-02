@@ -23,7 +23,8 @@ like Google's Live Transcribe, but **entirely on the device**. It is based on
 | Optional engines | For audio files and dictation, when you import a model. **whisper.cpp v1.9.5**: GGML Whisper tiny to large-v3-turbo, keyword boost, Silero VAD. **transcribe.cpp 0.4.2**: GGUF Parakeet (fast, 25 European languages), Moonshine, SenseVoice, Canary, Whisper GGUF and more. CPU, configurable threads and quality, auto or manual language |
 | Long audio | Chunks cut at pauses, progress and ETA, cancel, resume after interruption, foreground service |
 | Silence | Bundled **Silero VAD** skips silence (faster, no invented text in pauses). An energy endpointer auto-stops dictation |
-| Who is speaking | Live text shows Speaker 1, Speaker 2, … by voice. Tap a label to name a person; the voice is recognised next time. Names are in History, Copy and Share. Voices are managed in Settings |
+| Who is speaking | Live text shows Speaker 1, Speaker 2, … by voice. Tap a label to name a person; the voice is recognised next time. Labels are corrected as the conversation goes on, a doubtful name has a question mark, and passages where two people talk at once are marked |
+| People | The voice register: voiceprints (numbers, never sound) of people you named and, if you like, others it heard. Rename, join, forget, and save it to a file for another phone or Mac |
 | Speakers in audio files | Optional **Sortformer** speaker model labels who is speaking. In the editor, rename speakers, merge two labels for one person, or move one part to another speaker. Exports include names |
 | Vocabulary assistance | Prompt context (whisper), decoder keyword boost (whisper), native vocabulary lists (models that support them), local correction suggestions, exact replacements, filler and stutter removal, a punctuation hint per language. Each is labelled honestly |
 | Voice input | System `RecognitionService`, `RECOGNIZE_SPEECH` popup (SwiftKey, website voice search), voice keyboard (for keyboards whose mic key switches to a voice keyboard, e.g. HeliBoard and FlorisBoard). Gboard can't use it |
@@ -51,7 +52,7 @@ Copyright © 2026–2027 Onur Ozkan. All rights reserved. Developer and owner of
 This covers VoxNote's own code, screens, texts and documentation. The parts below were made by others and keep their own licences; the app
 lists them under Settings › About VoxNote › Copyright and licences (`ui/LegalScreen.kt`, update it when a library or model is added).
 
-Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and hunspell dictionaries, see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model and LiteRT by Google, Apache 2.0. Voices: CAM++ from 3D-Speaker, Apache 2.0, run by ONNX Runtime, MIT. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
+Word lists (`app/src/main/resources/words`): made from [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0) and hunspell dictionaries, see `tools/make_word_lists.py`. TinyASR (code and models): Apache 2.0 (`engine-tinyasr/src/main/rust/LICENSE`). Sound labels: YAMNet model by Google, Apache 2.0. Voices: CAM++ from 3D-Speaker, Apache 2.0, and segmentation 3.0 by pyannote, MIT, run by ONNX Runtime, MIT. whisper.cpp, ggml, transcribe.cpp and Silero VAD: MIT (licence files under
 `*/src/main/cpp/third_party/`). Models you download carry their own licences: Whisper is MIT,
 Parakeet is CC-BY-4.0, Sortformer uses the NVIDIA Open Model License. Test audio:
 `app/src/test/resources/README.md`.

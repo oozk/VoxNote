@@ -47,8 +47,13 @@ deleted in History; before 2.1 the next save brought such a text back.
 **Typed replies** are paragraphs with `typed = true`, saved as speaker "Me". While one is read aloud the microphone is
 ignored. Only offline voices of the phone are used, because the voice belongs to another app that may have internet access.
 
-**Sound labels.** `SoundLabels` runs YAMNet (LiteRT, 4 MB, 1 thread, background priority) on 0.975 s windows, twice a
+**Sound labels.** `SoundLabels` runs YAMNet (ONNX Runtime, 4 MB, 1 thread, background priority) on 0.975 s windows, twice a
 second. `SoundChoice` maps its 521 classes to 24 names, each with its own limit. Labels are shown, never saved.
+
+### Storage
+Language packs and models are stored in the APK as they are and read there (`TinyPackStore`: "file|first byte|length"), so nothing is unpacked.
+Up to 2.3 each language was on the phone twice. Weights of the three ONNX models are 16-bit (`tools/shrink_models.py`), with the same results. R8
+leaves out unused code without changing the rest. What grows with use: texts (about 1 KB a minute of talk), the register, and audio files you import.
 
 ### My Vocabulary in live text
 TinyASR listens for up to 500 phrases (`MAX_EXPLICIT`, a local change of the vendored library). `ActiveTerms`
@@ -68,18 +73,34 @@ were said after it in the same paragraph become a row of their own.
 
 ## Who is speaking in live text
 * `SpeakerTracker` gets the same audio as the recogniser and the times of its words. Every 0.75 s it takes 1.5 s of sound
-  *in which words were recognised* and turns it into a voice print of 192 numbers with CAM++ (3D-Speaker, 28 MB, ONNX
+  *in which words were recognised* and turns it into a voice print of 192 numbers with CAM++ (3D-Speaker, 15 MB, ONNX
   Runtime, 1 thread, background priority). Silence costs nothing. At most 30 s of sound is held in memory.
 * `Voices` groups the prints: a print joins the voice it is most like (from 0.45 likeness), three prints that are alike but
   like nobody else become a new voice, and two voices that turn out to be alike (from 0.7) are joined. So a new person is
   recognised after about 3 s of speech, and their first words are relabelled then.
 * `SpeakerTurns` divides a paragraph's words. A change moves to the nearest sentence end or pause, and a word or two within
   somebody's sentence is ignored. `LiveTranscriber` keeps the times of its words, so text can still be split afterwards.
-* **Names.** Naming a voice saves its print in the `voices` table (never sound), with up to six prints per person from different occasions.
-  A voice with 0.6 likeness to a saved one gets its name. A name given or removed by the user is not changed automatically.
+* **Second look** (`SecondLook`). Every 5 s, pyannote segmentation 3.0 (3 MB) hears in the last 10 s who of up to three people speaks when,
+  also through each other. Each of them gets a print from the sound in which only they speak. All prints of the conversation are then grouped
+  anew (average-linkage clustering), which corrects labels that were shown before; numbers and names stay with the voice that had them most.
+  It runs at most every 10 s and takes at most a fiftieth of the time, and is left out when the recogniser is more than 3 s behind or the phone is hot.
+* **People talking at once.** Two or more words that two people speak through become a paragraph of their own, "Anna and Ben at once".
+  The sound is not separated, so words of one of them can be missing.
+* **Names and doubt.** A voice with 0.6 likeness to somebody in the register gets that name with a question mark, without one from 0.7.
+  A name given or removed by the user is not changed automatically.
+* If a model cannot be loaded, text goes on without labels, or without the second look.
+
+### The voice register
+The `voices` table, screen *People*. Per person up to six voiceprints (192 numbers each, never sound), prints that were mistaken for this
+person, when and in which text they were heard last. About 1 to 9 KB per person.
+* **Learns when a conversation ends** (`Voices.lessons`): people it is sure of, after 10 s of speech or more. Of prints that are nearly the same one
+  is made. Voices without a name are kept after 20 s as "Voice 7" (setting *Remember voices without a name*) and forgotten after 90 days without being heard.
+* **Corrections.** "No, somebody else" or another name saves the print as *not* this person, so the mistake is not repeated. Naming "Voice 7"
+  also puts the name into the texts where it says Voice 7.
+* **The file** (`VoiceFile`, JSON) has names, prints and dates, and the name of the voice model, as prints of another model mean nothing. Importing adds
+  prints to people who are there by name and voice, or surely by voice (0.8), and never removes anybody. The full backup contains the same list.
 * Saved texts use the same numbers (typed replies are 0, "Me"; in 2.1 they were 1). A speaker corrected in History while
   listening stays corrected.
-* If the model cannot be loaded, text goes on without labels.
 
 ## Optional inference engines
 * **whisper.cpp** (module `app`, `libtranscriber_jni.so`) runs Whisper GGML `.bin` files. It supports
