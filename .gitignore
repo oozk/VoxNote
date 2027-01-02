@@ -19,4 +19,3 @@ dist/
 !app/src/main/assets/vad/*.bin
 build-host-tiny/
 engine-tinyasr/src/main/rust/target/
-mac/icon/Assets.car
